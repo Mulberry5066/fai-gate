@@ -249,14 +249,35 @@ def _build_components(proj: Project, raw_by_file: dict[str, list[Record]]) -> No
             proj.components.append(c)
 
 
+def _net_name(r: Record) -> str:
+    """网络名：优先载荷里的 name/netName；否则用 id。
+
+    真实 v4 工程包里 `NET` 的 id 是数组（`["NET","GND"]`），字符串化会变成
+    `"['NET', 'GND']"`，所以这里要拆开取末位。
+    """
+    name, _ = _pick(r.payload, ("name", "netName"))
+    if name:
+        return str(name)
+    oid = r.oid
+    if isinstance(oid, (list, tuple)):
+        for part in reversed(oid):
+            if isinstance(part, str) and part:
+                return part
+        return ""
+    return "" if oid is None else str(oid)
+
+
 def _build_nets(proj: Project, raw_by_file: dict[str, list[Record]]) -> None:
     for fname, records in raw_by_file.items():
         for r in records:
             if r.type == "NET" and r.oid:
+                name = _net_name(r)
+                if not name:
+                    continue
                 if _side_of(r, fname) == "pcb":
-                    proj.pcb_net_names.append(str(r.oid))
+                    proj.pcb_net_names.append(name)
                 else:
-                    proj.sch_net_names.append(str(r.oid))
+                    proj.sch_net_names.append(name)
             elif r.type in ("NETLABEL", "NET_LABEL"):
                 name, _ = _pick(r.payload, ("net", "name", "text", "label"))
                 if name:
@@ -267,19 +288,100 @@ def _build_nets(proj: Project, raw_by_file: dict[str, list[Record]]) -> None:
                     proj.sch_net_names.append(str(name))
 
 
-def _build_outline(proj: Project, raw_by_file: dict[str, list[Record]]) -> None:
-    wanted = ("BOARD", "OUTLINE", "BOARD_OUTLINE", "EDGE")
-    for fname, records in raw_by_file.items():
-        if PCB_EXT not in fname.replace("\\", "/").lower():
+# PCB 域板框层编号（官方 `ELayerCode`：11 = 外形层 / OUTLINE）
+_OUTLINE_LAYER = 11
+
+
+def decode_path(path: Any) -> list[tuple[float, float]] | None:
+    """解 PCB 域 `path` 字段（`TPcbSinglePolygon`，见客户端 `doc format`）。
+
+    坐标单位：PCB 文档是 **mil**（实测 4.1.126 的矩形指令也直接写 mil）。
+    支持：
+      ["R", x, y, w, h, rot, radius]  矩形（x/y 左上角）
+      ["CIRCLE", cx, cy, r]          整圆
+      扁平指令流：x y [L x y ...] [ARC angle x y] [CARC angle x y] [C x1 y1 ...]
+    """
+    if not isinstance(path, (list, tuple)) or not path:
+        return None
+    if isinstance(path[0], (list, tuple, dict)):
+        return _as_points(path)  # 合成夹具/老格式：直接是 [[x, y], ...]
+    head = path[0]
+    nums = [v for v in path[1:] if isinstance(v, (int, float))]
+    if isinstance(head, str):
+        cmd = head.upper()
+        if cmd == "R" and len(nums) >= 4:
+            # 官方 `doc format` 说矩形写盘时坐标 ×10，但实测 4.1.126 的工程包里
+            # 直接就是 mil（器件坐标与板框同一量纲，除以 10 会让所有器件跑到板外）。
+            # 这里按实测取原值；量纲/原点不一致的情况交给 D303 做合理性判断。
+            x, y, w, h = (float(nums[i]) for i in range(4))
+            return [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+        if cmd == "CIRCLE" and len(nums) >= 3:
+            cx, cy, r = nums[0], nums[1], nums[2]
+            import math
+
+            return [
+                (cx + r * math.cos(2 * math.pi * i / 32), cy + r * math.sin(2 * math.pi * i / 32))
+                for i in range(32)
+            ]
+        # 指令流：前两个数字是起点，其后是「指令 + 参数」；缺省指令按直线处理
+        tokens = list(path)
+    else:
+        tokens = list(path)
+    pts: list[tuple[float, float]] = []
+    cmd = "L"
+    k = 0
+    while k < len(tokens):
+        t = tokens[k]
+        if isinstance(t, str):
+            cmd = t.upper()
+            k += 1
             continue
+        if not isinstance(t, (int, float)):
+            k += 1
+            continue
+        if cmd in ("ARC", "CARC"):
+            # angle x y
+            if k + 2 < len(tokens):
+                pts.append((float(tokens[k + 1]), float(tokens[k + 2])))
+                k += 3
+            else:
+                k += 1
+        elif cmd == "C":
+            if k + 1 < len(tokens):
+                pts.append((float(t), float(tokens[k + 1])))
+                k += 2
+            else:
+                k += 1
+        else:  # L 或未标指令
+            if k + 1 < len(tokens):
+                pts.append((float(t), float(tokens[k + 1])))
+                k += 2
+            else:
+                k += 1
+    return pts or None
+
+
+def _build_outline(proj: Project, raw_by_file: dict[str, list[Record]]) -> None:
+    wanted = ("BOARD_OUTLINE", "OUTLINE", "EDGE")
+    best: list[tuple[float, float]] | None = None
+    for fname, records in raw_by_file.items():
         for r in records:
-            if not any(w in r.type.upper() for w in wanted):
+            is_poly = r.type.upper() == "POLY"
+            marked = is_poly and str(r.payload.get("polyType") or "").upper() == "BOARD_OUTLINE"
+            if not marked and not any(w in r.type.upper() for w in wanted):
                 continue
-            pts, _ = _pick(r.payload, ("points", "pts", "path", "vertex", "outline"))
-            parsed = _as_points(pts)
+            layer = _num(r.payload.get("layerId"))
+            if not marked and layer is not None and layer != _OUTLINE_LAYER:
+                continue
+            pts, _ = _pick(r.payload, ("path", "points", "pts", "vertex", "outline"))
+            parsed = decode_path(pts)
             if parsed and len(parsed) >= 3:
                 proj.outline = parsed
-                return
+                if marked:
+                    return  # 明确标了板框的，最高优先级
+                best = best or parsed
+    if best is not None:
+        proj.outline = best
 
 
 def _as_points(v: Any) -> list[tuple[float, float]] | None:

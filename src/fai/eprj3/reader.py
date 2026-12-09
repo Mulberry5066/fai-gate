@@ -119,6 +119,48 @@ def _try_plain_json(text: str) -> list[Record] | None:
     return None
 
 
+def _is_deleted(r: Record) -> bool:
+    """日志里的删除记录：载荷被置为空字符串（解析时落成 {"_value": ""}）。"""
+    return r.payload == {"_value": ""}
+
+
+def compact(records: list[Record]) -> tuple[list[Record], int, int]:
+    """按格式定义做「最终一致性」收敛：同文档同 type/id 只留 ticket 最大的一条，丢弃删除记录。
+
+    官方格式文档（`easyeda-format.md`）：「type 和 id 相同时保留 ticket 更大的记录；
+    ticket 也相同时保留文档头 client 更小的记录。删除是把内层数据置为空字符串」。
+
+    文件里的记录是**追加日志**，不对它做这一步就会读到已经被改掉/删掉的旧版本
+    （真实工程包里这类旧记录很多）。返回 (收敛后的记录, 删除丢弃数, 旧版本丢弃数)。
+    """
+    dropped_deleted = 0
+    latest: dict[tuple[str, str, str], Record] = {}
+    passthrough: list[Record] = []
+    for r in records:
+        if _is_deleted(r):
+            dropped_deleted += 1
+            continue
+        if r.oid is None:
+            passthrough.append(r)
+            continue
+        key = (r.file, r.type, str(r.oid))
+        prev = latest.get(key)
+        if prev is None or (r.ticket or -1) > (prev.ticket or -1):
+            latest[key] = r
+        # 旧版本在下面的合并循环里统一计数
+    dropped_old = 0
+    merged = list(passthrough)
+    for r in records:
+        if _is_deleted(r) or r.oid is None:
+            continue
+        if latest[(r.file, r.type, str(r.oid))] is r:
+            merged.append(r)
+        else:
+            dropped_old += 1
+    merged.sort(key=lambda r: (r.file, r.index))
+    return merged, dropped_deleted, dropped_old
+
+
 BUNDLE_EXT = (".epro2",)          # 嘉立创 EDA 导出的「工程包」= zip，内含 .epru 单元
 UNIT_EXT = (".epru",)             # 工程包里的设计单元（与 .eprj3 同一种记录流）
 _SQLITE_MAGIC = b"SQLite format 3\x00"
@@ -149,6 +191,12 @@ def read_bundle(path: Path) -> tuple[list[Record], list[str]]:
                 for r in parse_records(text, name):
                     r.file = f"{path.name}/{name}"
                     records.append(r)
+        records, deleted, old = compact(records)
+        if deleted or old:
+            warnings.append(
+                f"日志收敛：丢弃删除记录 {deleted} 条、旧版本记录 {old} 条"
+                "（同 type/id 只保留 ticket 最大的一条）"
+            )
         return records, warnings
     return parse_file(path)
 
@@ -171,4 +219,10 @@ def parse_file(path: Path, strict: bool = True) -> tuple[list[Record], list[str]
         return [], warnings
     for r in records:
         r.file = str(path)
+    records, deleted, old = compact(records)
+    if deleted or old:
+        warnings.append(
+            f"日志收敛：丢弃删除记录 {deleted} 条、旧版本记录 {old} 条"
+            "（同 type/id 只保留 ticket 最大的一条）"
+        )
     return records, warnings

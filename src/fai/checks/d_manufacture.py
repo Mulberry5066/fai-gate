@@ -77,6 +77,17 @@ def _outside_outline(ctx: RunContext) -> Result:
     if not placed:
         return Result.unknown("PCB 侧没有解析到器件坐标")
     outside = [c for c in placed if not _point_in_poly(c.x, c.y, p.outline)]
+    rate = 1 - len(outside) / len(placed)
+    flipped = [(x, -y) for x, y in p.outline]
+    outside_flipped = [c for c in placed if not _point_in_poly(c.x, c.y, flipped)]
+    rate_flipped = 1 - len(outside_flipped) / len(placed)
+    if rate < 0.5 and rate_flipped > rate:
+        outside, rate = outside_flipped, rate_flipped
+    if rate < 0.5:
+        return Result.unknown(
+            f"板框与器件坐标对不上（只有 {rate:.0%} 的器件落在板框内，换 y 方向也只有 "
+            f"{rate_flipped:.0%}）；先确认解析出的板框与坐标是不是同一量纲/原点，再判这条"
+        )
     if not outside:
         return Result.ok(f"{len(placed)} 个已定位器件都在板框内")
     ev, omitted = take(

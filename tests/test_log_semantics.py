@@ -1,0 +1,71 @@
+"""真实工程包带来的三条格式语义（依据客户端 `doc format` / `easyeda-format.md`）。
+
+2026-12-09 拿 4.1.126 导出的真实工程包跑了一遍，暴露出解析层三处偏差，这里各钉一条：
+  1. 记录流是**追加日志**：同 type/id 只认 ticket 最大的，删除记录载荷是空字符串；
+  2. 网络记录的 id 可能是数组（`["NET","GND"]`），名字要取出来而不是字符串化；
+  3. PCB 板框是 `POLY` + `path:["R",x,y,w,h,rot,r]`（矩形指令），不是 BOARD/OUTLINE 记录类型。
+"""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from fai.eprj3.model import decode_path, load_project  # noqa: E402
+from fai.eprj3.reader import compact, parse_records  # noqa: E402
+
+
+class CompactTest(unittest.TestCase):
+    def test_keeps_latest_ticket_and_drops_deleted(self):
+        text = "".join(
+            [
+                '{"type":"COMPONENT","ticket":1,"id":"e1"}||{"designator":"U?"}|\n',
+                '{"type":"COMPONENT","ticket":5,"id":"e1"}||{"designator":"U1"}|\n',
+                '{"type":"COMPONENT","ticket":2,"id":"e2"}||""|\n',
+                '{"type":"ATTR","ticket":1,"id":"a1"}||{"key":"Designator","value":"U1"}|\n',
+            ]
+        )
+        records, deleted, old = compact(parse_records(text, "unit.esch2"))
+        kept = {(r.type, str(r.oid)): r.payload for r in records}
+        self.assertEqual(deleted, 1)
+        self.assertEqual(old, 1)
+        self.assertEqual(kept[("COMPONENT", "e1")]["designator"], "U1")
+        self.assertNotIn(("COMPONENT", "e2"), kept)
+        self.assertIn(("ATTR", "a1"), kept)
+
+
+class NetNameTest(unittest.TestCase):
+    def test_array_id_yields_plain_net_name(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pcb = root / "board.epcb2"
+            pcb.write_text(
+                '{"type":"DOCHEAD","ticket":1}||{"docType":"PCB"}|\n'
+                '{"type":"NET","ticket":1,"id":["NET","GND"]}||{"netType":"GROUND"}|\n'
+                '{"type":"NET","ticket":1,"id":["NET","VCC_3V3"]}||{"netType":"POWER"}|\n',
+                encoding="utf-8",
+            )
+            proj = load_project(root)
+            self.assertEqual(sorted(proj.pcb_net_names), ["GND", "VCC_3V3"])
+
+
+class RectPathTest(unittest.TestCase):
+    def test_rectangle_command(self):
+        pts = decode_path(["R", -5, 0, 2755.9055, 1574.8031, 0, 19.685])
+        self.assertEqual(len(pts), 4)
+        self.assertEqual(pts[0], (-5.0, 0.0))
+        self.assertEqual(pts[2], (2750.9055, 1574.8031))
+
+    def test_flat_line_command(self):
+        pts = decode_path([0, 0, "L", 100, 0, 100, 50, 0, 50])
+        self.assertEqual(pts, [(0.0, 0.0), (100.0, 0.0), (100.0, 50.0), (0.0, 50.0)])
+
+
+if __name__ == "__main__":
+    unittest.main()
