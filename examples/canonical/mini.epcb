@@ -1,0 +1,4 @@
+{"type":"DOCHEAD"}||{"docType":"PCB","uuid":"fai-canon-pcb","client":"fai 0.1","title":"CANON"}|
+{"type":"CANVAS","id":"canvas1"}||{"originX":0,"originY":0,"unit":"mm","gridXSize":1,"gridYSize":1,"snapXSize":1,"snapYSize":1,"gridType":0,"multiGridType":0,"highlightValue":true,"layerBrightness":1}|
+{"type":"META","id":"meta1"}||{"board":"","parent":"","title":"CANON","source":"fai","zIndex":0}|
+{"type":"POLY","id":"e79b342e010515f9e"}||{"groupId":0,"layerId":11,"locked":false,"zIndex":-1,"netName":"","width":10,"path":[0,0,"L",1969,0,"L",1969,1181,"L",0,1181],"polyType":"BOARD_OUTLINE"}|

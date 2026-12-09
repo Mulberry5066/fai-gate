@@ -173,6 +173,7 @@ MCP 适配排在判据稳定之后（见路线图），届时只包三件事：`
 - **判据只覆盖 10 条**，其中 3 条是启发式（`B201` / `D301`），默认只告警，`--strict` 才拦。
 - **未接网表**：涉及连接关系的电气判据（如去耦、单点网络）尚未实现，因为需要网表输入；报告里会明确标注「未提供网表」而不是假装通过。
 - **测试案例是构造的 fixture，且未过官方校验器**：三个案例按 `.eprj3` 目录结构与记录信封（`{"type":...}||{...}|`）构造，**信封合规、schema 宽松** —— 用 `lceda-pro format validate` 跑会报 19 个错误（缺 `zIndex`/`partId`/`attrs` 等编辑器总是写出的必填字段），因为它们的用途是回归判据逻辑，不是拿去打开。真实工程里这些字段一定存在，取值路径也已按客户端实测对齐，详见 [真实格式笔记](真实格式笔记.md)。真实工程请先跑 `python -m fai types <工程>`；字段解析不到时相关判据会返回 `UNKNOWN` 而不是猜。
+- **一个例外（2026-12-08 补）**：`examples/canonical/mini.epcb` 是唯一**过官方校验器**的文件（`lceda-pro format validate` → `ok:true`，0 error / 0 warning），由 `scripts/gen_canonical.py` 确定性生成、`tests/test_canonical.py` 钉住口径。它证明「我们读得懂官方承认的合法文件」；三个 case 里的 sch/pcb 仍是构造文件，用途是覆盖判据场景而不是当格式范本。
 - **PCB Source API 侧**：本项目不做 PCB 编辑，只读；不依赖 alpha 的 PCB Source API。
 - **兼容性实测表目前为空**（见下节），待跑分后填入。
 
