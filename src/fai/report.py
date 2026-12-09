@@ -56,6 +56,52 @@ def tally(findings: list[dict[str, Any]]) -> dict[str, int]:
     return out
 
 
+_TRACE_ZH = {
+    "PASS": "已核对通过",
+    "FAIL": "被拦截",
+    "UNKNOWN": "信息不足，人工确认",
+    "WARN": "有告警，人工确认",
+}
+
+
+def traceability_rows(gate: dict[str, Any]) -> list[dict[str, Any]]:
+    """需求 -> 判据 -> 状态的对照表。
+
+    只做映射，不做好坏判断：没绑判据的需求条目就是「没进结论」，
+    报告里要看得见，而不是被悄悄丢掉。
+    """
+    req = gate.get("requirement") or {}
+    rails = req.get("power_rails") or []
+    items = req.get("must_have") or []
+    if not rails and not items:
+        return []
+    by_code = {f["code"]: f for f in gate.get("findings") or []}
+    rows: list[dict[str, Any]] = []
+    if rails:
+        names = "、".join(str(r.get("name") or "?") for r in rails)
+        f = by_code.get("C301")
+        rows.append(
+            {
+                "需求": f"电源轨 {len(rails)} 条（{names}）",
+                "绑定判据": "C301",
+                "判据状态": f["label"] if f else "未运行",
+                "结论": _TRACE_ZH.get(f["status"], "—") if f else "—",
+            }
+        )
+    for it in items:
+        code = it.get("check")
+        f = by_code.get(code) if code else None
+        rows.append(
+            {
+                "需求": str(it.get("text") or ""),
+                "绑定判据": code or "（未绑定）",
+                "判据状态": f["label"] if f else "—",
+                "结论": _TRACE_ZH.get(f["status"], "—") if f else "没绑判据，不进结论",
+            }
+        )
+    return rows
+
+
 def build_gate(
     project_summary: dict[str, Any],
     findings: list[dict[str, Any]],
@@ -124,6 +170,13 @@ def render_markdown(gate: dict[str, Any]) -> str:
         f"告警 {t.get('WARN', 0)} · 通过 {t.get('PASS', 0)}"
     )
     lines.append("")
+
+    trace = traceability_rows(gate)
+    if trace:
+        lines.append("## 需求对照（每条需求去了哪条判据）")
+        lines.append("")
+        lines.append(_evidence_table(trace))
+        lines.append("")
 
     lines.append("## 判据结果")
     lines.append("")
@@ -253,6 +306,15 @@ def render_html(gate: dict[str, Any]) -> str:
             + (f"<li><b>建议</b>：{esc(f.get('hint') or '')}</li>" if f.get("hint") else "")
             + f"</ul>{ev}</section>"
         )
+    trace = traceability_rows(gate)
+    trace_html = ""
+    if trace:
+        keys = ["需求", "绑定判据", "判据状态", "结论"]
+        th = "".join(f"<th>{esc(k)}</th>" for k in keys)
+        tb = "".join(
+            "<tr>" + "".join(f"<td>{esc(str(r.get(k, '—')))}</td>" for k in keys) + "</tr>" for r in trace
+        )
+        trace_html = f"<h2>需求对照</h2><table class='ev'><tr>{th}</tr>{tb}</table>"
     cov = gate["project"].get("coverage") or {}
     comp = gate["project"].get("components") or {}
     net = gate["project"].get("nets") or {}
@@ -277,6 +339,7 @@ code{{background:#eef1f4;padding:1px 5px;border-radius:4px}}
 <div class="meta">工程 <code>{esc(gate['project'].get('root', '?'))}</code> · {esc(gate['generated_at'])} · fai {esc(gate['tool']['version'])}</div>
 <div class="badge" style="background:{_COLOR.get('FAIL' if v=='BLOCK' else ('UNKNOWN' if v=='NEEDS_REVIEW' else ('WARN' if v=='PASS_WITH_WARNINGS' else 'PASS')), '#333')}">{esc(v)} · {esc(gate['verdict_zh'])}</div>
 <div class="meta">不通过 {t.get('FAIL',0)} · 待复核 {t.get('UNKNOWN',0)} · 告警 {t.get('WARN',0)} · 通过 {t.get('PASS',0)}</div>
+{trace_html}
 <h2>判据结果</h2>
 <table><tr><th>编号</th><th>判据</th><th>组</th><th>严重度</th><th>状态</th><th>说明</th></tr>
 {''.join(rows)}</table>

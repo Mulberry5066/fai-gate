@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from fai import report as rpt  # noqa: E402
 from fai.checks import RunContext, run_all  # noqa: E402
 from fai.cli import main as cli_main  # noqa: E402
 from fai.eprj3.model import load_project  # noqa: E402
@@ -64,6 +65,33 @@ class TestParse(unittest.TestCase):
     def test_no_rail_is_warned_not_silently_passed(self) -> None:
         parsed = parse_requirement_text("板子要好看。")
         self.assertTrue(any("没有识别出任何电源轨" in w for w in parsed.warnings))
+
+
+class TestReportTraceability(unittest.TestCase):
+    def test_report_shows_requirement_traceability(self) -> None:
+        parsed = parse_requirement_text("3.3V 供电，最大 100mA。至少 1 个 M3 安装孔。")
+        req = parsed.to_requirement()
+        proj = load_project(CASES / "01_clean_555")
+        gate = rpt.build_gate(
+            proj.summary(), run_all(RunContext(project=proj, req=req)), requirement=req.to_dict()
+        )
+        rows = rpt.traceability_rows(gate)
+        self.assertEqual([r["绑定判据"] for r in rows], ["C301", "D301"])
+        self.assertTrue(all(r["结论"] == "已核对通过" for r in rows), rows)
+        self.assertIn("需求对照", rpt.render_markdown(gate))
+        self.assertIn("需求对照", rpt.render_html(gate))
+
+    def test_unbound_requirement_is_visible_but_not_in_verdict(self) -> None:
+        parsed = parse_requirement_text("板子要好看。")
+        req = parsed.to_requirement()
+        proj = load_project(CASES / "01_clean_555")
+        gate = rpt.build_gate(
+            proj.summary(), run_all(RunContext(project=proj, req=req)), requirement=req.to_dict()
+        )
+        rows = rpt.traceability_rows(gate)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["绑定判据"], "（未绑定）")
+        self.assertIn("不进结论", rows[0]["结论"])
 
 
 class TestEndToEnd(unittest.TestCase):
