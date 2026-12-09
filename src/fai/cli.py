@@ -46,6 +46,24 @@ _VERDICT_EXIT = {
 }
 
 _SYMBOL = {"PASS": "✓", "FAIL": "✗", "WARN": "!", "UNKNOWN": "?"}
+# Windows 控制台常是 GBK（cp936），✓/✗ 编不出来会直接抛 UnicodeEncodeError。
+# 文件里继续写 Unicode，终端上按能力降级 —— 宁可显示 X，也不能崩。
+_UTF8_CONSOLE = "utf-8" in (sys.stdout.encoding or "").lower()
+_MARK = {
+    "PASS": "✓" if _UTF8_CONSOLE else "OK",
+    "FAIL": "✗" if _UTF8_CONSOLE else "X",
+    "WARN": "!",
+    "UNKNOWN": "?",
+}
+
+
+def _console_safe() -> None:
+    """把终端流设成「编不出来的字替换掉」，而不是抛异常。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")  # type: ignore[attr-defined]
+        except (AttributeError, ValueError):
+            pass
 _ANSI = {"PASS": "\033[32m", "FAIL": "\033[31m", "WARN": "\033[33m", "UNKNOWN": "\033[90m"}
 _RESET = "\033[0m"
 
@@ -117,14 +135,14 @@ def _cmd_check(args: argparse.Namespace) -> int:
         for f in gate["findings"]:
             if f["status"] == "PASS" and not args.verbose:
                 continue
-            sym = _SYMBOL.get(f["status"], "?")
+            sym = _MARK.get(f["status"], "?")
             line = f"  {sym} {f['code']}  {f['title']}  ——  {f['detail']}"
             if use_color:
                 line = _ANSI.get(f["status"], "") + line + _RESET
             print(line)
             shown += 1
         if shown == 0:
-            print(f"  ✓ 全部 {len(gate['findings'])} 条判据通过")
+            print(f"  {_MARK['PASS']} 全部 {len(gate['findings'])} 条判据通过")
         print("-" * 72)
         print(f"报告：{out_dir / 'GATE.md'}")
         print(f"      {out_dir / 'GATE.html'}")
@@ -282,6 +300,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    _console_safe()
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     if not getattr(args, "fn", None):
