@@ -237,6 +237,7 @@ Agent 缺的不是又一个「操作 editor」的 MCP，而是**一个能判定�
 - **一个例外（2026-12-08 补）**：`examples/canonical/mini.epcb` 是唯一**过官方校验器**的文件（`lceda-pro format validate` → `ok:true`，0 error / 0 warning），由 `scripts/gen_canonical.py` 确定性生成、`tests/test_canonical.py` 钉住口径。它证明「我们读得懂官方承认的合法文件」；三个 case 里的 sch/pcb 仍是构造文件，用途是覆盖判据场景而不是当格式范本。
 - **PCB Source API 侧**：本项目不做 PCB 编辑，只读；不依赖 alpha 的 PCB Source API。
 - **兼容性实测表目前为空**（见下节），待跑分后填入。
+- **MCP 只做过本机 JSON-RPC 冒烟与单测**：没在 Claude Desktop / Cursor / Cherry Studio 这些真实客户端里点过。"能被 Agent 调用"这句话目前只算到「协议对得上」，没算到「装进客户端跑通」。
 
 ## 12. 兼容性实测（模型接入加分项）
 
