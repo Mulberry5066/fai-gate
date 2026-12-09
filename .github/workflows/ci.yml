@@ -72,6 +72,20 @@ jobs:
           fi
           echo "03 被正确拦截"
 
+      - name: 反例需求必须被拦下（C301）
+        shell: bash
+        run: |
+          set +e
+          python -m fai check cases/01_clean_555 \\
+            --req cases/01_clean_555/req_missing_rail.json --out /tmp/reqbad --quiet
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then
+            echo "需求声明了设计里没有的 5V 轨，预期退出码 1（BLOCK），实际 $code" >&2
+            exit 1
+          fi
+          echo "C301 正确拦下缺失的电源轨"
+
       - name: 生成三份报告
         shell: bash
         run: |

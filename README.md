@@ -31,7 +31,21 @@ EDA 自带的 DRC 会告诉你「线宽不够」「间距不足」。它不会�
 | **不是** | 改版 / diff 工具 —— 已有成熟作品 |
 | **不是** | DRC 的替代品 —— 它查几何规则，FAI 查契约、一致性与需求符合性 |
 
-**详细文档**：[立项书](docs/立项书.md) · [目标验收表](docs/目标验收表.md) · [判据规格](docs/判据规格.md) · [真实格式笔记](docs/真实格式笔记.md) · [提交节奏](docs/提交节奏.md) · [参赛清单](docs/参赛清单.md) · [示例验收报告](docs/示例-验收报告.md) · [测试案例说明](cases/README.md)
+### 与 easyeda-agent 的关系
+
+同生态里最成熟的开源项目是 [easyeda-agent](https://github.com/zhoushoujianwork/easyeda-agent)（Go，MIT，1460★）：
+它在编辑器里**动手画、动手改**，前提是编辑器开着、工程打开、允许外部交互。FAI 相反——**只要一个 `.eprj3` 文件夹，只读，判定**，因此能进 CI。
+
+两者是上下游而不是竞品：它负责让 AI 画得动，FAI 负责让画出来的板**敢过闸**。
+
+```bash
+easyeda sch check && easyeda pcb check   # AI 在编辑器里画完、自查、显式保存
+fai check MyBoard --req req.json --md GATE.md --strict   # 落到磁盘的工程进 CI 独立判定
+```
+
+它自己的文档写明了扩展 API 没有编程式 undo、阻抗所需的介质厚度读不全，所以「动手之后由独立判据复核」不是锦上添花，是必要环节。
+
+**详细文档**：**[从哪开始](docs/从哪开始.md)** · [立项书](docs/立项书.md) · [目标验收表](docs/目标验收表.md) · [判据规格](docs/判据规格.md) · [真实格式笔记](docs/真实格式笔记.md) · [提交节奏](docs/提交节奏.md) · [参赛清单](docs/参赛清单.md) · [示例验收报告](docs/示例-验收报告.md) · [测试案例说明](cases/README.md)
 
 ## 3. 三条设计原则（评审可直接用来给这份作品打分）
 

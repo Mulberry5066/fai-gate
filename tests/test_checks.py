@@ -88,6 +88,17 @@ class TestHonesty(unittest.TestCase):
         self.assertEqual(got["C301"]["status"], "UNKNOWN")
         self.assertIn("需求", got["C301"]["detail"])
 
+    def test_missing_rail_blocks_the_gate(self):
+        """反例：需求声明了 5V_USB，设计里只有 3.3V -> C301 FAIL，整份 BLOCK。"""
+        from fai.report import verdict
+
+        proj = load_project(CASES / "01_clean_555")
+        req = load_requirement(CASES / "01_clean_555" / "req_missing_rail.json")
+        got = {f["code"]: f for f in run_all(RunContext(project=proj, req=req))}
+        self.assertEqual(got["C301"]["status"], "FAIL")
+        self.assertIn("5V_USB", str(got["C301"]), "证据要点名是哪条轨缺了")
+        self.assertEqual(verdict(list(got.values())), "BLOCK")
+
     def test_strict_escalates_heuristic(self):
         normal = run_case("02_net_split", strict=False)
         strict = run_case("02_net_split", strict=True)

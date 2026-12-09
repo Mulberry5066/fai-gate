@@ -60,6 +60,22 @@ class TestNetName(unittest.TestCase):
         self.assertFalse(is_comparable("GND"))
         self.assertTrue(is_comparable("VCC_3V3"))
         self.assertFalse(is_comparable("UART_TX"))
+        # 非数字名一律不比较：GND 子串出现在普通信号名里也不会被误判（如 GND_AUDIO、AGND、PGND）
+        for name in ("GND_AUDIO", "AGND", "PGND", "SIGNAL_GND_REF"):
+            self.assertFalse(is_comparable(name), name)
+
+    def test_no_false_merge_across_voltages(self):
+        """真阴性对照：不同电压的电源网不能被合并，否则 B201 会天天误报。"""
+        self.assertNotEqual(alias_key("3V3"), alias_key("3V6"))
+        self.assertNotEqual(alias_key("5V"), alias_key("12V"))
+        # 同名但带后缀的局部网，不应当被当成同一电源网
+        self.assertNotEqual(alias_key("3V3"), alias_key("3V3_ADC"))
+
+    def test_digit_ground_is_compared(self):
+        """带数字的地网会进比较：GND1 / GND2 数字不同→不同组，不会互相误报。"""
+        self.assertTrue(is_comparable("GND2"))
+        self.assertNotEqual(alias_key("GND1"), alias_key("GND2"))
+        self.assertEqual(digit_key("GND12"), "12")
 
 
 class TestModel(unittest.TestCase):

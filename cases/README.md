@@ -19,8 +19,13 @@ cases/01_clean_555/
 │       └── SCH_1.esch2           # 原理图（JSON 记录流）
 ├── pcb/
 │   └── PCB_1.epcb2               # PCB（JSON 记录流）
-└── req.json                      # 需求：3.3V / 50mA，三条 must-have
+├── req.json                      # 需求：3.3V / 50mA，三条 must-have
+└── req_missing_rail.json         # 反例需求：声明 5V_USB（设计里没有）→ C301 FAIL
 ```
+
+> `01_clean_555` 同时带一份**反例需求**：`--req cases/01_clean_555/req_missing_rail.json` 会得到
+> `BLOCK`、退出码 1，用于演示「需求说了要 5V，设计里却没有」是怎么被拦下的。
+> 它也是 `tests/test_checks.py::test_missing_rail_blocks_the_gate` 的输入。
 
 每个源文件是**一行一条记录**的 JSON 序列，信封格式：
 
