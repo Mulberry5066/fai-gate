@@ -65,6 +65,16 @@ def _cmd_check(args: argparse.Namespace) -> int:
         return EXIT_ERROR
 
     req = None
+    if getattr(args, "req_text", None) and args.req:
+        print("[fai] --req 与 --req-text 只能给一个", file=sys.stderr)
+        return EXIT_ERROR
+    if getattr(args, "req_text", None):
+        parsed = parse_requirement_text(args.req_text)
+        req = parsed.to_requirement()
+        print(f"[fai] 需求由中文拆出：{len(req.power_rails)} 条电源轨 / {len(req.must_have)} 条其它要求（只翻译，不判决）",
+              file=sys.stderr)
+        for w in parsed.warnings:
+            print(f"[fai] 需求告警：{w}", file=sys.stderr)
     if args.req:
         try:
             req = load_requirement(args.req)
@@ -239,6 +249,7 @@ def build_parser() -> argparse.ArgumentParser:
     pc = sub.add_parser("check", help="对 .eprj3 工程跑全部判据并出报告")
     pc.add_argument("project", help=".eprj3 工程目录，或 .eprj3 索引文件")
     pc.add_argument("--req", help="需求文件 req.json")
+    pc.add_argument("--req-text", help="直接用一句中文需求（内部走 fai req 的解析，只翻译不判决）")
     pc.add_argument("--out", help="报告输出目录（默认 <工程>/fai-report）")
     pc.add_argument("--strict", action="store_true", help="把启发式告警按不通过处理")
     pc.add_argument("--json", action="store_true", help="额外把 gate.json 打到 stdout")

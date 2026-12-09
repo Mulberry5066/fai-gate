@@ -120,6 +120,34 @@ class TestEndToEnd(unittest.TestCase):
             self.assertEqual(req.power_rails[0]["name"], "3.3V")
             self.assertEqual(req.power_rails[0]["tolerance_pct"], 3.0)
 
+    def test_check_accepts_chinese_req_text(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            code = cli_main(
+                [
+                    "check",
+                    str(CASES / "01_clean_555"),
+                    "--req-text",
+                    "3.3V 单电源供电，最大 100mA。",
+                    "--out",
+                    d,
+                    "--quiet",
+                ]
+            )
+            self.assertEqual(code, 0)
+
+    def test_check_rejects_both_req_forms(self) -> None:
+        code = cli_main(
+            [
+                "check",
+                str(CASES / "01_clean_555"),
+                "--req",
+                str(CASES / "01_clean_555" / "req.json"),
+                "--req-text",
+                "3.3V 供电。",
+            ]
+        )
+        self.assertEqual(code, 3)
+
     def test_cli_rejects_two_inputs(self) -> None:
         self.assertEqual(cli_main(["req"]), 3)
 

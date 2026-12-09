@@ -88,11 +88,14 @@ python -m fai check cases/02_net_split --req cases/02_net_split/req.json
 python -m fai check cases/03_broken_batch --req cases/03_broken_batch/req.json
 ```
 
-需求可以直接写中文，让工具拆成 `req.json`（只翻译，不判决，拆不准会留 warning）：
+需求可以直接写中文 —— 一句话就能出判定（内部拆成 `req.json`，只翻译不判决，拆不准会留 warning）：
 
 ```bash
-python -m fai req --text "3.3V 单电源供电，容差 ±5%，最大 100mA。至少 1 个 M3 安装孔。" --out case_req.json
-python -m fai check cases/01_clean_555 --req case_req.json
+python -m fai check cases/01_clean_555 --req-text "3.3V 单电源供电，最大 100mA。至少 1 个 M3 安装孔。"
+python -m fai check cases/01_clean_555 --req-text "5V 电源轨，最大 1A。"   # BLOCK：C301 拦截
+
+# 想存成需求文件给 CI 用：
+python -m fai req --text "3.3V 单电源供电，容差 ±5%，最大 100mA。" --out case_req.json
 ```
 
 一次跑完三个案例并核对预期（CI 与演示视频用这个）：
