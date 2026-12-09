@@ -1,5 +1,7 @@
 # FAI · 过闸 —— 给 AI 画的板子一张带证据的验收单
 
+[![CI](https://github.com/Mulberry5066/fai-gate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mulberry5066/fai-gate/actions/workflows/ci.yml)
+
 > 一句中文需求进，一块板出，一纸验收单。
 > **AI 画的板子，没人量过，不许下单。**
 
