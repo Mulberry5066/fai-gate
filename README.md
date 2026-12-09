@@ -31,7 +31,7 @@ EDA 自带的 DRC 会告诉你「线宽不够」「间距不足」。它不会�
 | **不是** | 改版 / diff 工具 —— 已有成熟作品 |
 | **不是** | DRC 的替代品 —— 它查几何规则，FAI 查契约、一致性与需求符合性 |
 
-**详细文档**：[立项书](docs/立项书.md) · [目标验收表](docs/目标验收表.md) · [判据规格](docs/判据规格.md) · [真实格式笔记](docs/真实格式笔记.md) · [示例验收报告](docs/示例-验收报告.md) · [测试案例说明](cases/README.md)
+**详细文档**：[立项书](docs/立项书.md) · [目标验收表](docs/目标验收表.md) · [判据规格](docs/判据规格.md) · [真实格式笔记](docs/真实格式笔记.md) · [提交节奏](docs/提交节奏.md) · [参赛清单](docs/参赛清单.md) · [示例验收报告](docs/示例-验收报告.md) · [测试案例说明](cases/README.md)
 
 ## 3. 三条设计原则（评审可直接用来给这份作品打分）
 
@@ -52,7 +52,7 @@ cd fai
 $env:PYTHONPATH="src"
 # macOS / Linux:
 export PYTHONPATH=src
-python -m fai --help
+python -m fai --help        # Windows 上若报 9009（`python` 是应用商店占位符），把它换成 py -3
 
 # 方式 B：装成命令
 pip install -e .

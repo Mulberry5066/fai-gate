@@ -2,8 +2,8 @@
 """一键提交：跑闸门 → 记进展日志 → git commit。
 
 用法：
-    python scripts/daily.py "判据：新增 C303 单点网络"
-    python scripts/daily.py                 # 只跑闸门，不提交（push 前自查用）
+    py -3 scripts/daily.py "判据：新增 C303 单点网络"
+    py -3 scripts/daily.py                 # 只跑闸门，不提交（push 前自查用）
 
 规则：闸门不绿就不提交。日志里的措辞只写跑出来的事实，不写"应该"。
 """
