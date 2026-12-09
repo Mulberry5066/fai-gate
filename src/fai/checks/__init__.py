@@ -1,0 +1,58 @@
+"""FAI 判据注册表。
+
+顺序即报告顺序：X（自证）-> A（完整性）-> B（一致性）-> C（电气）-> D（可制造）。
+新增判据只需在对应分组模块里定义 Check 并加到这里。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .a_integrity import A101, A102, A103
+from .b_consistency import B201, B202
+from .base import (
+    FAIL,
+    PASS,
+    SEVERITY_FATAL,
+    SEVERITY_MAJOR,
+    SEVERITY_MINOR,
+    STATUS_LABEL_ZH,
+    STATUS_ORDER,
+    UNKNOWN,
+    WARN,
+    Check,
+    Result,
+    RunContext,
+    take,
+)
+from .c_electrical import C301
+from .d_manufacture import D301, D302, D303
+from .meta import X001
+
+CHECKS: list[Check] = [X001, A101, A102, A103, B201, B202, C301, D301, D302, D303]
+
+CHECK_BY_CODE = {c.code: c for c in CHECKS}
+
+
+def run_all(ctx: RunContext) -> list[dict[str, Any]]:
+    return [c.run(ctx) for c in CHECKS]
+
+
+__all__ = [
+    "CHECKS",
+    "CHECK_BY_CODE",
+    "run_all",
+    "Check",
+    "Result",
+    "RunContext",
+    "take",
+    "PASS",
+    "FAIL",
+    "WARN",
+    "UNKNOWN",
+    "STATUS_ORDER",
+    "STATUS_LABEL_ZH",
+    "SEVERITY_FATAL",
+    "SEVERITY_MAJOR",
+    "SEVERITY_MINOR",
+]

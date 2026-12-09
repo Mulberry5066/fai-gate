@@ -1,0 +1,89 @@
+"""B 组：一致性 —— 两侧/多次生成之间对不对得上。
+
+本组的 B201 是全项目最关键的一条判据：
+AI 生成原理图时，最容易把同一个电源网写成 VCC_3V3 / VCC3V3 / +3V3 三种名字。
+EDA 会把它们当成三个独立的网；PCB 上三片铜皮互不相连；DRC 全部通过；板子不通电。
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+
+from .base import SEVERITY_FATAL, SEVERITY_MAJOR, Check, Result, RunContext, take
+from ..netname import alias_key, is_comparable
+
+GROUP = "B"
+
+
+def _net_split(ctx: RunContext) -> Result:
+    p = ctx.project
+    names = p.all_net_names
+    if len(names) < 2:
+        return Result.unknown(f"只解析到 {len(names)} 个网名，不足以检查同义网名")
+    buckets: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for n in names:
+        if is_comparable(n):
+            buckets[alias_key(n)].append(n)
+    conflicts = {k: sorted(v) for k, v in buckets.items() if len(v) > 1}
+    if not conflicts:
+        checked = sum(1 for n in names if is_comparable(n))
+        return Result.ok(f"{checked} 个含电压数字的网名之间没有发现同义拆分")
+    ev = [
+        {"疑似同一电源网": " | ".join(v), "数字": k[0], "残余核": k[1] or "（空）"}
+        for k, v in sorted(conflicts.items())
+    ]
+    ev, omitted = take(ev, ctx.max_evidence)
+    res = Result.warn(
+        f"{len(conflicts)} 组网名疑似指同一个电源网，但 EDA 会把它们当成彼此独立的网",
+        ev,
+        "统一成同一个网名，或用网络标签/端口显式短接；否则 PCB 上两段铜皮不相连，"
+        "上电不工作而 DRC 一条都不报",
+    )
+    res.samples_omitted = omitted
+    return res
+
+
+def _duplicate_net(ctx: RunContext) -> Result:
+    p = ctx.project
+    if not p.pcb_net_names:
+        return Result.unknown("没有解析到 PCB 网络定义，无法检查重复网名")
+    counts = Counter(p.pcb_net_names)
+    dup = {n: c for n, c in counts.items() if c > 1}
+    if not dup:
+        return Result.ok(f"PCB 里 {len(counts)} 个网名均只定义一次")
+    ev = [{"网名": n, "定义次数": c} for n, c in sorted(dup.items())]
+    ev, omitted = take(ev, ctx.max_evidence)
+    res = Result.bad(
+        f"PCB 里有 {len(dup)} 个网名被重复定义",
+        ev,
+        "通常是多次生成/合并留下的残影；先确认哪一份是准的，再重建网络表",
+    )
+    res.samples_omitted = omitted
+    return res
+
+
+B201 = Check(
+    code="B201",
+    title="同义网名疑似拆分",
+    group=GROUP,
+    judge=(
+        "两个网名若数字串相同（3.3V 与 3V3 都归一为 33）且去掉数字与电源通用词后残余相同，"
+        "则疑似指同一电源网，应统一命名。"
+    ),
+    source="网表命名一致性惯例；AI 生成原理图的高频失败模式（本项目 02 号用例即为该缺陷）",
+    why_not_drc="DRC 不检查命名语义：两个名字不同的网在物理上就是两个网，几何完全合法。",
+    fn=_net_split,
+    severity=SEVERITY_FATAL,
+    heuristic=True,
+)
+
+B202 = Check(
+    code="B202",
+    title="网名重复定义",
+    group=GROUP,
+    judge="同一个 PCB 工程里，每个网名只应有一条网络定义记录。",
+    source="工程数据完整性（唯一性）；重复定义会导致网表合并结果不确定",
+    why_not_drc="DRC 按网表运行，重复定义在进入 DRC 前就被合并或覆盖，规则层看不到。",
+    fn=_duplicate_net,
+    severity=SEVERITY_FATAL,
+)

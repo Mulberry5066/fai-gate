@@ -1,0 +1,247 @@
+"""FAI — 命令行。
+
+子命令：
+    check    对一个 .eprj3 工程跑全部判据，产出 gate.json / GATE.md / GATE.html
+    rules    列出所有判据及其依据（评审可直接拿这张表核对）
+    types    打印工程里每种记录类型的出现次数与字段名（适配真实工程用）
+    inspect  打印工程解析概况（JSON）
+    version
+
+退出码（给 CI 用）：
+    0  通过 / 通过但有告警
+    1  不通过（BLOCK）
+    2  待复核（存在无法判定项，信息不足）
+    3  工具或输入错误
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any, Sequence
+
+from . import __version__
+from . import report as rpt
+from .checks import CHECKS, RunContext, run_all
+from .eprj3.model import find_project_roots, load_project
+from .eprj3.reader import parse_file
+from .req import load_requirement
+
+PROG = "fai"
+EXIT_PASS = 0
+EXIT_BLOCK = 1
+EXIT_REVIEW = 2
+EXIT_ERROR = 3
+
+_VERDICT_EXIT = {
+    rpt.VERDICT_PASS: EXIT_PASS,
+    rpt.VERDICT_WARN: EXIT_PASS,
+    rpt.VERDICT_REVIEW: EXIT_REVIEW,
+    rpt.VERDICT_BLOCK: EXIT_BLOCK,
+}
+
+_SYMBOL = {"PASS": "✓", "FAIL": "✗", "WARN": "!", "UNKNOWN": "?"}
+_ANSI = {"PASS": "\033[32m", "FAIL": "\033[31m", "WARN": "\033[33m", "UNKNOWN": "\033[90m"}
+_RESET = "\033[0m"
+
+
+def _color_on(stream: Any) -> bool:
+    try:
+        return bool(getattr(stream, "isatty", lambda: False)())
+    except Exception:
+        return False
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    try:
+        proj = load_project(args.project)
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        print(f"[fai] 无法加载工程：{exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+    req = None
+    if args.req:
+        try:
+            req = load_requirement(args.req)
+        except (OSError, ValueError) as exc:
+            print(f"[fai] 无法读取需求文件：{exc}", file=sys.stderr)
+            return EXIT_ERROR
+        for w in req.warnings:
+            print(f"[fai] 需求告警：{w}", file=sys.stderr)
+
+    ctx = RunContext(project=proj, req=req, strict=args.strict)
+    findings = run_all(ctx)
+    gate = rpt.build_gate(
+        proj.summary(),
+        findings,
+        requirement=req.to_dict() if req else None,
+        version=__version__,
+        strict=args.strict,
+    )
+
+    out_dir = Path(args.out) if args.out else proj.root / "fai-report"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "gate.json").write_text(rpt.dump_json(gate), encoding="utf-8")
+    (out_dir / "GATE.md").write_text(rpt.render_markdown(gate), encoding="utf-8")
+    (out_dir / "GATE.html").write_text(rpt.render_html(gate), encoding="utf-8")
+
+    if not args.quiet:
+        use_color = _color_on(sys.stdout)
+        title = (req.title if req else "") or "（未提供需求文件）"
+        print()
+        print(f"FAI 验收 · {title}")
+        print(f"工程：{gate['project']['root']}")
+        t = gate["tally"]
+        print(
+            f"结论：{gate['verdict']} —— {gate['verdict_zh']}   "
+            f"（不通过 {t.get('FAIL',0)} · 待复核 {t.get('UNKNOWN',0)} · "
+            f"告警 {t.get('WARN',0)} · 通过 {t.get('PASS',0)}）"
+        )
+        print("-" * 72)
+        shown = 0
+        for f in gate["findings"]:
+            if f["status"] == "PASS" and not args.verbose:
+                continue
+            sym = _SYMBOL.get(f["status"], "?")
+            line = f"  {sym} {f['code']}  {f['title']}  ——  {f['detail']}"
+            if use_color:
+                line = _ANSI.get(f["status"], "") + line + _RESET
+            print(line)
+            shown += 1
+        if shown == 0:
+            print(f"  ✓ 全部 {len(gate['findings'])} 条判据通过")
+        print("-" * 72)
+        print(f"报告：{out_dir / 'GATE.md'}")
+        print(f"      {out_dir / 'GATE.html'}")
+        print(f"      {out_dir / 'gate.json'}")
+
+    if args.json:
+        print(rpt.dump_json(gate))
+
+    return _VERDICT_EXIT.get(gate["verdict"], EXIT_ERROR)
+
+
+def _cmd_rules(args: argparse.Namespace) -> int:
+    if args.md:
+        print("| 编号 | 判据 | 组 | 严重度 | 判据定义 | 依据 | 为什么 DRC 抓不到 |")
+        print("| --- | --- | --- | --- | --- | --- | --- |")
+        for c in CHECKS:
+            print(
+                f"| {c.code} | {c.title} | {c.group} | {c.severity} | {c.judge} | {c.source} | {c.why_not_drc} |"
+            )
+        return EXIT_PASS
+    for c in CHECKS:
+        print(f"{c.code}  {c.title}  [{c.group}/{c.severity}]")
+        print(f"    判据：{c.judge}")
+        print(f"    依据：{c.source}")
+        print(f"    差异：{c.why_not_drc}")
+        print()
+    print(f"共 {len(CHECKS)} 条判据。")
+    return EXIT_PASS
+
+
+def _cmd_types(args: argparse.Namespace) -> int:
+    root = Path(args.project)
+    try:
+        roots = find_project_roots(root)
+    except (FileNotFoundError, OSError) as exc:
+        print(f"[fai] {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    root = roots[0]
+    files: list[Path] = []
+    for pat in ("**/*.esch2", "**/*.epcb2", "**/*.epan2"):
+        files.extend(root.glob(pat))
+    if not files:
+        print(f"[fai] {root} 下没有 .esch2/.epcb2/.epan2 文件", file=sys.stderr)
+        return EXIT_ERROR
+    total = 0
+    for f in sorted(files):
+        records, warns = parse_file(f, strict=False)
+        rel = str(f.relative_to(root)).replace("\\", "/")
+        print(f"\n{rel}  —  {len(records)} 条记录")
+        for w in warns:
+            print(f"  ! {w}")
+        if not records:
+            continue
+        total += len(records)
+        counts = Counter(r.type for r in records)
+        keys: dict[str, list[str]] = defaultdict(list)
+        docs: dict[str, int] = Counter(r.doc_type for r in records if r.doc_type)
+        for r in records:
+            for k in r.payload:
+                if k not in keys[r.type]:
+                    keys[r.type].append(k)
+        for rtype, n in counts.most_common():
+            print(f"  {rtype:<24} {n:>6}   keys: {', '.join(keys[rtype][:12])}")
+        if docs:
+            print(f"  DOCHEAD 段类型：{', '.join(f'{k}×{v}' for k, v in docs.items())}")
+    print(f"\n合计 {len(files)} 个文件 / {total} 条记录")
+    return EXIT_PASS
+
+
+def _cmd_inspect(args: argparse.Namespace) -> int:
+    try:
+        proj = load_project(args.project)
+    except (FileNotFoundError, ValueError, OSError) as exc:
+        print(f"[fai] 无法加载工程：{exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print(json.dumps(proj.summary(), ensure_ascii=False, indent=2))
+    return EXIT_PASS
+
+
+def _cmd_version(args: argparse.Namespace) -> int:
+    print(f"{PROG} {__version__}  (schema {rpt.SCHEMA}, {len(CHECKS)} 条判据)")
+    return EXIT_PASS
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog=PROG, description="FAI — AI 硬件验收台：一张带证据的验收单")
+    p.add_argument("--version", action="version", version=f"{PROG} {__version__}")
+    sub = p.add_subparsers(dest="cmd")
+
+    pc = sub.add_parser("check", help="对 .eprj3 工程跑全部判据并出报告")
+    pc.add_argument("project", help=".eprj3 工程目录，或 .eprj3 索引文件")
+    pc.add_argument("--req", help="需求文件 req.json")
+    pc.add_argument("--out", help="报告输出目录（默认 <工程>/fai-report）")
+    pc.add_argument("--strict", action="store_true", help="把启发式告警按不通过处理")
+    pc.add_argument("--json", action="store_true", help="额外把 gate.json 打到 stdout")
+    pc.add_argument("--verbose", "-v", action="store_true", help="连通过的判据也打印")
+    pc.add_argument("--quiet", "-q", action="store_true", help="只写报告，不打印")
+    pc.set_defaults(fn=_cmd_check)
+
+    pr = sub.add_parser("rules", help="列出所有判据与依据")
+    pr.add_argument("--md", action="store_true", help="输出 markdown 表格")
+    pr.set_defaults(fn=_cmd_rules)
+
+    pt = sub.add_parser("types", help="打印记录类型统计（适配真实工程用）")
+    pt.add_argument("project", help=".eprj3 工程目录")
+    pt.set_defaults(fn=_cmd_types)
+
+    pi = sub.add_parser("inspect", help="打印解析概况")
+    pi.add_argument("project", help=".eprj3 工程目录")
+    pi.set_defaults(fn=_cmd_inspect)
+
+    pv = sub.add_parser("version", help="版本信息")
+    pv.set_defaults(fn=_cmd_version)
+    return p
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    if not getattr(args, "fn", None):
+        parser.print_help()
+        return EXIT_ERROR
+    try:
+        return int(args.fn(args))
+    except BrokenPipeError:
+        return EXIT_PASS
+    except KeyboardInterrupt:
+        return EXIT_ERROR
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

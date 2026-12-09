@@ -1,0 +1,9 @@
+{"type":"DOCHEAD","ticket":1}||{"docType":"PCB","title":"PCB_1"}|
+{"type":"BOARD_OUTLINE","ticket":2,"id":"o1"}||{"points":[[0,0],[200,0],[200,150],[0,150],[0,0]]}|
+{"type":"NET","ticket":3,"id":"VCC_3V3"}||{"netType":"POWER"}|
+{"type":"NET","ticket":4,"id":"GND"}||{"netType":"GROUND"}|
+{"type":"NET","ticket":5,"id":"GND"}||{"netType":"GROUND"}|
+{"type":"COMPONENT","ticket":6,"id":"e1"}||{"designator":"U1","layer":"TOP","x":100,"y":100}|
+{"type":"COMPONENT","ticket":7,"id":"e2"}||{"designator":"R1","layer":"TOP","x":130,"y":100}|
+{"type":"COMPONENT","ticket":8,"id":"e3"}||{"designator":"C1","layer":"BOTTOM","x":160,"y":100}|
+{"type":"COMPONENT","ticket":9,"id":"e9"}||{"designator":"U2","layer":"TOP","x":300,"y":300}|

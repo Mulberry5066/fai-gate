@@ -1,0 +1,14 @@
+# 忽略构建与运行产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# FAI 报告是运行产物，不进仓库
+fai-report/
+reports/
+_tmp/

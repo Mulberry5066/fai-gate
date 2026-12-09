@@ -1,0 +1,6 @@
+{"type":"DOCHEAD","ticket":1}||{"docType":"SCH_PAGE","title":"Blinky555"}|
+{"type":"COMPONENT","ticket":2,"id":"e1"}||{"designator":"U1","name":"NE555","value":"NE555","footprint":"SOIC-8","x":100,"y":100}|
+{"type":"COMPONENT","ticket":3,"id":"e2"}||{"designator":"R1","name":"Resistor","value":"10k","footprint":"R0603","x":130,"y":100}|
+{"type":"COMPONENT","ticket":4,"id":"e3"}||{"designator":"C1","name":"Capacitor","value":"100nF","footprint":"C0603","x":160,"y":100}|
+{"type":"NETLABEL","ticket":5,"id":"l1"}||{"net":"VCC_3V3","x":100,"y":80}|
+{"type":"NETLABEL","ticket":6,"id":"l2"}||{"net":"GND","x":100,"y":120}|
