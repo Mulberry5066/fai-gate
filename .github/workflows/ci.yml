@@ -88,6 +88,25 @@ jobs:
           fi
           echo "C301 正确拦下缺失的电源轨"
 
+      - name: 中文需求一句话（README 里承诺的行为）
+        shell: bash
+        run: |
+          set +e
+          python -m fai check cases/01_clean_555 --req-text "3.3V 单电源供电，最大 100mA。" --out /tmp/rtext_ok --quiet
+          ok=$?
+          python -m fai check cases/01_clean_555 --req-text "5V 电源轨，最大 1A。" --out /tmp/rtext_bad --quiet
+          bad=$?
+          set -e
+          if [ "$ok" -ne 0 ]; then
+            echo "中文需求能对上的工程预期通过（0），实际 $ok" >&2
+            exit 1
+          fi
+          if [ "$bad" -ne 1 ]; then
+            echo "中文需求声称 5V 而设计没有，预期拦截（1），实际 $bad" >&2
+            exit 1
+          fi
+          echo "中文需求 -> 判定 链路正常"
+
       - name: 生成三份报告
         shell: bash
         run: |
