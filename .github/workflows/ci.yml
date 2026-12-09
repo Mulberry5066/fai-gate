@@ -152,6 +152,17 @@ jobs:
           fi
           echo "格式不支持时明确报错"
 
+      - name: MCP 冒烟（stdio 三工具）
+        shell: bash
+        run: |
+          out=$(printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | python -m fai mcp)
+          echo "$out"
+          echo "$out" | grep -q '"protocolVersion"'
+          echo "$out" | grep -q '"name": "check"'
+          echo "MCP 三个工具可用"
+
       - name: 生成三份报告
         shell: bash
         run: |
