@@ -122,6 +122,19 @@ python -m unittest discover -s tests -t .
 
 报告输出到 `<工程>/fai-report/`：`gate.json`（机器读）、`GATE.md`（人读）、`GATE.html`（演示用）。
 
+给 Agent 用（MCP，stdio）：
+
+```bash
+python -m fai mcp        # 三个工具：check / rules / report
+```
+
+```
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check","arguments":{"path":"cases/03_broken_batch","req":"cases/03_broken_batch/req.json"}}}
+```
+
+结论、证据、退出码与命令行完全同源 —— MCP 只是换了个入口。
+
 ## 6. 七个测试案例与预期结果
 
 | 案例 | 注入了什么缺陷 | 预期结论 | 退出码 |
@@ -198,11 +211,23 @@ python -m fai rules --md   # markdown 表格，可直接贴进评审文档
 v2 时代的 `.eprj2` 是 SQLite，不读，编辑器里「另存为 `.epro2`」再跑即可（读不出来会明确报错，不会返回半截数据）。
 语义层解析失败不会崩溃，会让相关判据变成 `UNKNOWN` —— 这正是 `X001` 存在的意义。
 
-## 10. 为什么没有做成 MCP
+## 10. MCP 适配（Agent 入口）
 
-嘉立创EDA CLI 自带 `--mcp stdio`，再把 CLI 包一层 MCP 是重复劳动，没有价值。
-FAI 的差异化在**判据与证据**，不在入口。因此 MVP 优先交付「能进 CI 的判定层」；
-MCP 适配排在判据稳定之后（见路线图），届时只包三件事：`check` / `rules` / `report`。
+一开始刻意没做：嘉立创EDA CLI 自带 `--mcp stdio`，再包一层像是重复劳动。做完判据之后改了主意——
+Agent 缺的不是又一个「操作 editor」的 MCP，而是**一个能判定、且判完给证据**的 MCP。
+两者职责不同：easyeda-agent 让 AI 动手，FAI 让 AI 交卷前先自检。
+
+现在 `python -m fai mcp` 起一个 stdio 服务，只包三件事（与命令行同一套判据、同一份报告）：
+
+| 工具 | 作用 | 与 CLI 的对应 |
+| --- | --- | --- |
+| `check` | 跑判据，回结论 + 计数 + 未通过项（带首条证据） | `fai check` / `fai netlist` |
+| `rules` | 列出判据与依据，可按组过滤 | `fai rules` |
+| `report` | 只回报告路径与摘要（明细已看过时用） | `fai check --quiet` |
+
+实现上守两条：**工具失败回 `isError: true` 而不是让服务崩**；**不在 MCP 层另写规则**，
+判决与 CLI 走同一个 `run_all()`。本机验证方式：`tests/test_mcp.py` 10 项单测（含一条真实子进程管道），
+**尚未**接入 Claude Desktop / Cursor 等真实客户端实测——这一条写在限制里，不藏。
 
 ## 11. 当前限制（诚实清单）
 
@@ -229,9 +254,9 @@ MCP 适配排在判据稳定之后（见路线图），届时只包三件事：`
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
 | v0.1 | 解析层 + 10 条判据 + 3 用例 + 报告 | ✅ 本次 |
-| v0.2 | 网表导入（连接性判据）、需求解析（中文 → req.json） | 计划 |
-| v0.3 | 真实工程回归（≥1 个嘉立创EDA 实测工程）+ 误报率统计 | 计划 |
-| v0.4 | MCP 适配（check / rules / report）+ GitHub Action | 计划 |
+| v0.2 | 网表导入（连接性判据）、需求解析（中文 → req.json） | ✅ 已完成 |
+| v0.3 | 真实工程回归（`.epro2` 可解析；等有器件的真实板子）+ 误报率统计 | 🟡 进行中 |
+| v0.4 | MCP 适配（check / rules / report）+ GitHub Action | ✅ 已完成（2026-12-09） |
 | v0.5 | 兼容性实测表 + 翻车榜 | 计划 |
 
 ## 14. 许可

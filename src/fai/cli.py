@@ -295,6 +295,12 @@ def _cmd_req(args: argparse.Namespace) -> int:
     return EXIT_PASS
 
 
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    """MCP stdio 服务：把 check / rules / report 暴露给 Agent。"""
+    from .mcp import serve
+    return serve()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=PROG, description="FAI — AI 硬件验收台：一张带证据的验收单")
     p.add_argument("--version", action="version", version=f"{PROG} {__version__}")
@@ -338,6 +344,9 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--title", help="需求标题")
     pq.add_argument("--out", help="输出 req.json 路径（默认打印到 stdout）")
     pq.set_defaults(fn=_cmd_req)
+
+    pm = sub.add_parser("mcp", help="以 MCP stdio 服务运行（给 Agent 调 check/rules/report）")
+    pm.set_defaults(fn=_cmd_mcp)
 
     pv = sub.add_parser("version", help="版本信息")
     pv.set_defaults(fn=_cmd_version)
