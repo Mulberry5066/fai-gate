@@ -79,7 +79,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python -m fai check cases/01_clean_555 \\
+          python -m fai check cases/01_clean_555
             --req cases/01_clean_555/req_missing_rail.json --out /tmp/reqbad --quiet
           code=$?
           set -e
