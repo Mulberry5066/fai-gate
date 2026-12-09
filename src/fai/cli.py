@@ -5,6 +5,7 @@
     rules    列出所有判据及其依据（评审可直接拿这张表核对）
     types    打印工程里每种记录类型的出现次数与字段名（适配真实工程用）
     inspect  打印工程解析概况（JSON）
+    req      把一句中文需求拆成 req.json（只翻译，不判决）
     version
 
 退出码（给 CI 用）：
@@ -28,6 +29,7 @@ from . import report as rpt
 from .checks import CHECKS, RunContext, run_all
 from .eprj3.model import find_project_roots, load_project
 from .eprj3.reader import parse_file, read_bundle
+from .reqtext import parse_requirement_text
 from .req import load_requirement
 
 PROG = "fai"
@@ -204,6 +206,31 @@ def _cmd_version(args: argparse.Namespace) -> int:
     return EXIT_PASS
 
 
+def _cmd_req(args: argparse.Namespace) -> int:
+    if bool(args.text) == bool(args.file):
+        print("[fai] 需要且只需要一个输入：--text 或 --file", file=sys.stderr)
+        return EXIT_ERROR
+    text = Path(args.file).read_text(encoding="utf-8") if args.file else args.text
+    parsed = parse_requirement_text(text, title=args.title or "")
+    data = parsed.to_requirement().to_dict()
+    body = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(body, encoding="utf-8")
+        print(f"[fai] 需求已写入 {out}")
+    else:
+        print(body, end="")
+    for w in parsed.warnings:
+        print(f"  ! {w}", file=sys.stderr)
+    print(
+        f"[fai] 识别 {len(data['power_rails'])} 条电源轨 / {len(data['must_have'])} 条其它要求"
+        f"（{parsed.sentences} 句）",
+        file=sys.stderr,
+    )
+    return EXIT_PASS
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=PROG, description="FAI — AI 硬件验收台：一张带证据的验收单")
     p.add_argument("--version", action="version", version=f"{PROG} {__version__}")
@@ -230,6 +257,13 @@ def build_parser() -> argparse.ArgumentParser:
     pi = sub.add_parser("inspect", help="打印解析概况")
     pi.add_argument("project", help=".eprj3 工程目录")
     pi.set_defaults(fn=_cmd_inspect)
+
+    pq = sub.add_parser("req", help="把一句中文需求拆成 req.json（只翻译，不判决）")
+    pq.add_argument("--text", help="中文需求原文")
+    pq.add_argument("--file", help="需求文本文件（UTF-8）")
+    pq.add_argument("--title", help="需求标题")
+    pq.add_argument("--out", help="输出 req.json 路径（默认打印到 stdout）")
+    pq.set_defaults(fn=_cmd_req)
 
     pv = sub.add_parser("version", help="版本信息")
     pv.set_defaults(fn=_cmd_version)

@@ -62,13 +62,14 @@ def from_dict(data: dict[str, Any], source: str = "<dict>") -> Requirement:
         if not isinstance(rail, dict) or not rail.get("name"):
             warnings.append(f"power_rails[{i}] 缺少 name 字段，已忽略")
             continue
-        req.power_rails.append(
-            {
-                "name": str(rail["name"]),
-                "voltage": rail.get("voltage"),
-                "current_ma": rail.get("current_ma"),
-            }
-        )
+        item = {
+            "name": str(rail["name"]),
+            "voltage": rail.get("voltage"),
+            "current_ma": rail.get("current_ma"),
+        }
+        if rail.get("tolerance_pct") is not None:
+            item["tolerance_pct"] = rail["tolerance_pct"]
+        req.power_rails.append(item)
 
     ifaces = data.get("interfaces") or []
     if isinstance(ifaces, list):
