@@ -93,6 +93,7 @@ python -m unittest discover -s tests -t .
 | `03_broken_batch` | 器件缺封装 + 位号重复 + 只在 PCB 出现的器件 + 网名重复定义 + 缺 5V 电源轨 + 器件在板框外 + 无安装孔 | `BLOCK`（6 不通过 / 1 告警 / 3 通过） | 1 |
 
 完整逐条预期见 [`cases/README.md`](cases/README.md)。
+想直接看输出长什么样（不用运行）：[`docs/示例-验收报告.md`](docs/示例-验收报告.md) —— 03 案例的完整报告原文。
 
 ## 7. 判据
 
