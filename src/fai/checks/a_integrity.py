@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from .base import (
@@ -21,22 +22,51 @@ from .base import (
 GROUP = "A"
 
 
+_REFDES_RE = re.compile(r"^[A-Za-z]{1,4}\d{1,4}$")
+
+
+def _is_power_symbol(c) -> bool:
+    """电源口 / 网络标签：v4 用 ATTR 的 `Global Net Name` 标注。
+
+    它们挂在原理图上，是「网名载体」不是器件，天然没有位号、没有封装，
+    也不进 BOM。真实工程包里这类对象占原理图 COMPONENT 的一半以上。
+    """
+    return bool(str((c.attrs or {}).get("Global Net Name") or "").strip())
+
+
+def _bom_components(project) -> list:
+    return [c for c in project.components if not _is_power_symbol(c)]
+
+
 def _missing_footprint(ctx: RunContext) -> Result:
     p = ctx.project
-    sch = p.comps("sch")
-    if not sch:
-        return Result.unknown("工程里没有解析到原理图器件，无法判断封装是否齐全")
-    missing = [c for c in sch if not c.footprint]
+    comps = _bom_components(p)
+    if not comps:
+        return Result.unknown("没有解析到器件（只找到电源口/网络标签），无法判断封装")
+    # v4 的封装归属在 PCB 侧：器件实例通过 Device → (Device docs) 的 Footprint 引用落地，
+    # 原理图实例本身普遍不带 Footprint（真实工程 66 个原理图器件全部为空）。
+    # 所以有 PCB 侧器件时只判 PCB 侧；纯原理图工程才退回判原理图侧。
+    pcb = [c for c in comps if c.side == "pcb"]
+    sch = [c for c in comps if c.side == "sch"]
+    pcb_cov = sum(1 for c in pcb if c.footprint) / len(pcb) if pcb else 0.0
+    sch_cov = sum(1 for c in sch if c.footprint) / len(sch) if sch else 0.0
+    # 封装归属侧 = 覆盖率更高的一侧（v4 通常在 PCB 侧，老格式/合成夹具写在原理图侧）。
+    # 覆盖率一并写进结论，判据不靠猜。
+    if pcb and pcb_cov >= sch_cov:
+        pool, where, cov = pcb, "PCB 侧", pcb_cov
+    else:
+        pool, where, cov = sch, "原理图侧", sch_cov
+    missing = [c for c in pool if not c.footprint]
     if not missing:
-        return Result.ok(f"{len(sch)} 个原理图器件都有封装")
+        return Result.ok(f"{len(pool)} 个{where}器件都有封装")
     ev, omitted = take(
         [{"位号": c.designator or "（无位号）", "器件": c.name or "?", "位置": c.where} for c in missing],
         ctx.max_evidence,
     )
     res = Result.bad(
-        f"{len(missing)}/{len(sch)} 个原理图器件没有指定封装",
+        f"{len(missing)}/{len(pool)} 个{where}器件没有指定封装（该侧封装覆盖率 {cov:.0%}）",
         ev,
-        "补齐封装后再转 PCB：无封装器件在转板时会被静默丢弃，普通 DRC 抓不到「少了一个器件」",
+        f"补齐封装后再出生产文件：无封装器件在转板/出 Gerber 时会被静默丢弃，普通 DRC 抓不到「少了一个器件」（判定范围：{where}）",
     )
     res.samples_omitted = omitted
     return res
@@ -44,38 +74,71 @@ def _missing_footprint(ctx: RunContext) -> Result:
 
 def _designator(ctx: RunContext) -> Result:
     p = ctx.project
-    if not p.components:
+    comps = _bom_components(p)
+    if not comps:
         return Result.unknown("没有解析到任何器件")
     problems: list[dict] = []
+    warns: list[dict] = []
     total = 0
     for side, label in (("sch", "原理图"), ("pcb", "PCB")):
-        comps = p.comps(side)
-        total += len(comps)
-        no_des = [c for c in comps if not c.designator]
-        for c in no_des:
-            problems.append({"板侧": label, "问题": "位号缺失", "位置": c.where, "器件": c.name or "?"})
-        dup = {d: n for d, n in Counter(c.designator for c in comps if c.designator).items() if n > 1}
+        side_comps = [c for c in comps if c.side == side]
+        total += len(side_comps)
+        for c in side_comps:
+            d = (c.designator or "").strip()
+            if not d:
+                problems.append({"板侧": label, "问题": "位号缺失", "位置": c.where, "器件": c.name or "?"})
+            elif not _REFDES_RE.match(d):
+                warns.append(
+                    {
+                        "板侧": label,
+                        "问题": "位号不是标准位号",
+                        "位号": d,
+                        "位置": c.where,
+                    }
+                )
+        valid = [c.designator.strip() for c in side_comps if c.designator and _REFDES_RE.match(c.designator.strip())]
+        dup = {d: n for d, n in Counter(valid).items() if n > 1}
         for d, n in sorted(dup.items()):
             problems.append({"板侧": label, "问题": f"位号重复 ×{n}", "位号": d, "位置": "同侧多处"})
-    if not problems:
-        return Result.ok(f"{total} 个器件位号齐全且唯一")
-    ev, omitted = take(problems, ctx.max_evidence)
-    res = Result.bad(
-        f"{len(problems)} 处位号问题（缺失或重复）",
-        ev,
-        "位号是生产、贴片、调试的唯一索引；缺失或重复会导致贴片错件、BOM 对不上",
-    )
-    res.samples_omitted = omitted
-    return res
+    if problems:
+        rows = problems + warns
+        ev, omitted = take(rows, ctx.max_evidence)
+        extra = f"，另有 {len(warns)} 个器件位号不是标准格式" if warns else ""
+        res = Result.bad(
+            f"{len(problems)} 处位号问题（缺失或重复）{extra}",
+            ev,
+            "位号是生产、贴片、调试的唯一索引；缺失或重复会导致贴片错件、BOM 对不上",
+        )
+        res.samples_omitted = omitted
+        return res
+    if warns:
+        ev, omitted = take(warns, ctx.max_evidence)
+        res = Result.warn(
+            f"{len(warns)} 个器件的位号不是标准格式（如被值覆盖），未计入阻断",
+            ev,
+            "位号字段不是 `字母+数字` 时，多数是「器件值被写进了位号」；"
+            "它不影响几何，但会让 BOM/坐标文件对不上，建议核对后再出生产文件",
+        )
+        res.samples_omitted = omitted
+        return res
+    return Result.ok(f"{total} 个器件位号齐全且唯一")
 
 
 def _cross_side(ctx: RunContext) -> Result:
     p = ctx.project
-    sch = {c.designator for c in p.comps("sch") if c.designator and not c.is_mechanical}
-    pcb = {c.designator for c in p.comps("pcb") if c.designator and not c.is_mechanical}
-    if not sch or not pcb:
+
+    def _valid(side: str) -> set[str]:
+        return {
+            c.designator.strip()
+            for c in p.comps(side)
+            if c.designator and _REFDES_RE.match(c.designator.strip()) and not c.is_mechanical
+        }
+
+    sch, pcb = _valid("sch"), _valid("pcb")
+    if len(sch) < 3 or len(pcb) < 3:
         return Result.unknown(
-            f"需要原理图与 PCB 两侧都有位号才能比对（原理图 {len(sch)} 个 / PCB {len(pcb)} 个）"
+            f"两侧可用的标准位号太少，无法可靠比对（原理图 {len(sch)} 个 / PCB {len(pcb)} 个）；"
+            "位号缺失或格式异常时，位号比对没有意义"
         )
     only_sch = sorted(sch - pcb)
     only_pcb = sorted(pcb - sch)
@@ -99,8 +162,8 @@ A101 = Check(
     code="A101",
     title="器件封装缺失",
     group=GROUP,
-    judge="原理图中的每个器件都必须指定封装；封装为空的器件在转 PCB 时会被丢弃。",
-    source="嘉立创EDA 转 PCB 行为说明（无封装器件不生成封装）；IPC-2221 器件清单完整性要求",
+    judge="BOM 器件必须能落到封装：有 PCB 侧器件时判 PCB 侧封装，纯原理图工程判原理图侧；电源口/网络标签不参与。",
+    source="嘉立创EDA V4 数据语义（封装为 PCB 侧 Device→Footprint 引用，原理图实例普遍不带）；IPC-2221 器件清单完整性要求",
     why_not_drc="DRC 只检查已放置的几何对象。被丢弃的器件在 PCB 上根本不存在，没有对象可查。",
     fn=_missing_footprint,
     severity=SEVERITY_FATAL,
@@ -110,7 +173,7 @@ A102 = Check(
     code="A102",
     title="位号缺失或重复",
     group=GROUP,
-    judge="同一板层内每个器件必须有唯一位号；位号不得为空，也不得重复。",
+    judge="同一板层内每个 BOM 器件必须有唯一位号且不重复；电源口/网络标签不参与；位号不是「字母+数字」时只告警不阻断。",
     source="IPC-2221 / IPC-7351 位号（Reference Designator）唯一性要求；贴片厂 BOM 与坐标文件的索引前提",
     why_not_drc="DRC 没有「位号唯一性」这条规则，重复位号的器件在几何上完全合法。",
     fn=_designator,
@@ -121,7 +184,7 @@ A103 = Check(
     code="A103",
     title="原理图与 PCB 位号不一致",
     group=GROUP,
-    judge="排除安装孔、测试点等机械件后，原理图与 PCB 的位号集合应完全一致。",
+    judge="排除机械件、只取标准格式位号后，两侧位号集合应完全一致；可用位号过少时判 UNKNOWN 而不是硬比。",
     source="IPC-2221 设计-制造数据一致性；改版管理惯例（工程变更须双向同步）",
     why_not_drc="DRC 在单板内运行，看不到另一侧文档；两侧差异属于跨文档一致性问题。",
     fn=_cross_side,

@@ -68,6 +68,7 @@ class Component:
     x: float | None = None
     y: float | None = None
     keys: dict[str, str] = field(default_factory=dict)
+    attrs: dict[str, Any] = field(default_factory=dict)
     where: str = ""
 
     @property
@@ -226,7 +227,7 @@ def _build_components(proj: Project, raw_by_file: dict[str, list[Record]]) -> No
             payload: dict[str, Any] = dict(r.payload)
             att = attrs.get(str(r.oid), {}) if r.oid else {}
             merged = {**{str(k).lower(): v for k, v in att.items()}, **payload}
-            c = Component(side=side, oid=r.oid, where=r.where())
+            c = Component(side=side, oid=r.oid, where=r.where(), attrs=dict(att))
             for attr_name, cands in (
                 ("designator", CAND_DESIGNATOR),
                 ("name", CAND_NAME),

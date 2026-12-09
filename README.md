@@ -236,6 +236,8 @@ Agent 缺的不是又一个「操作 editor」的 MCP，而是**一个能判定�
 - **测试案例是构造的 fixture，且未过官方校验器**：三个案例按 `.eprj3` 目录结构与记录信封（`{"type":...}||{...}|`）构造，**信封合规、schema 宽松** —— 用 `lceda-pro format validate` 跑会报 19 个错误（缺 `zIndex`/`partId`/`attrs` 等编辑器总是写出的必填字段），因为它们的用途是回归判据逻辑，不是拿去打开。真实工程里这些字段一定存在，取值路径也已按客户端实测对齐，详见 [真实格式笔记](真实格式笔记.md)。真实工程请先跑 `python -m fai types <工程>`；字段解析不到时相关判据会返回 `UNKNOWN` 而不是猜。
 - **一个例外（2026-12-08 补）**：`examples/canonical/mini.epcb` 是唯一**过官方校验器**的文件（`lceda-pro format validate` → `ok:true`，0 error / 0 warning），由 `scripts/gen_canonical.py` 确定性生成、`tests/test_canonical.py` 钉住口径。它证明「我们读得懂官方承认的合法文件」；三个 case 里的 sch/pcb 仍是构造文件，用途是覆盖判据场景而不是当格式范本。
 - **PCB Source API 侧**：本项目不做 PCB 编辑，只读；不依赖 alpha 的 PCB Source API。
+- **A101 的判定面是「封装覆盖率更高的一侧」**：实测嘉立创EDA 4.1.126 的原理图实例**全部不带** `Footprint`（封装在 PCB 侧 `Device → Footprint` 引用上），所以真实工程判 PCB 侧、合成夹具判原理图侧；判定依据（覆盖率）写在结论里。电源口/网络标签（ATTR `Global Net Name`）不参与 A101/A102，也不进 BOM。
+- **位号字段可能被器件值覆盖**：真实工程包里见过 `Designator: 10U` 这种数据，A102 对非标准格式只报 `WARN`（不影响几何，但 BOM/坐标文件会错），缺失与合法位号重复才阻断。
 - **兼容性实测表目前为空**（见下节），待跑分后填入。
 - **MCP 只做过本机 JSON-RPC 冒烟与单测**：没在 Claude Desktop / Cursor / Cherry Studio 这些真实客户端里点过。"能被 Agent 调用"这句话目前只算到「协议对得上」，没算到「装进客户端跑通」。
 

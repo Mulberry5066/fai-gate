@@ -69,3 +69,65 @@ class RectPathTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestV4JudgementScope(unittest.TestCase):
+    """A101/A102 的判定域：电源口不参与、封装归属侧按覆盖率选。"""
+
+    def _project(self, comps):
+        from fai.eprj3.model import Component, Project
+
+        proj = Project(root=Path("."))
+        proj.components = list(comps)
+        return proj
+
+    def test_power_symbol_is_not_a_bom_part(self) -> None:
+        from fai.checks.a_integrity import A101, A102
+        from fai.checks.base import RunContext
+        from fai.eprj3.model import Component
+
+        proj = self._project(
+            [
+                Component(side="sch", oid="g1", designator=None, attrs={"Global Net Name": "GND"}),
+                Component(side="sch", oid="c1", designator="C1", footprint="0603", value="100nF"),
+            ]
+        )
+        ctx = RunContext(project=proj)
+        self.assertEqual(A101.fn(ctx).status, "PASS")  # GND 口没有封装也不算缺失
+        self.assertEqual(A102.fn(ctx).status, "PASS")  # GND 口没有位号也不算缺失
+
+    def test_footprint_side_is_the_covered_side(self) -> None:
+        from fai.checks.a_integrity import A101
+        from fai.checks.base import RunContext
+        from fai.eprj3.model import Component
+
+        # 合成夹具形态：PCB 侧没有封装、原理图侧有 → 判原理图侧
+        proj = self._project(
+            [
+                Component(side="sch", oid="s1", designator="R1", footprint="0603"),
+                Component(side="pcb", oid="p1", designator="R1", footprint=None),
+            ]
+        )
+        self.assertEqual(A101.fn(RunContext(project=proj)).status, "PASS")
+
+        # 真实工程包形态：PCB 侧有封装、原理图侧没有 → 判 PCB 侧，缺的就是真缺
+        proj = self._project(
+            [
+                Component(side="sch", oid="s1", designator="R1"),
+                Component(side="pcb", oid="p1", designator="R1", footprint="0603"),
+                Component(side="pcb", oid="p2", designator="R2"),
+            ]
+        )
+        res = A101.fn(RunContext(project=proj))
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("1/2", res.detail)
+
+    def test_nonstandard_designator_warns_but_std_blocks(self) -> None:
+        from fai.checks.a_integrity import A102
+        from fai.checks.base import RunContext
+        from fai.eprj3.model import Component
+
+        proj = self._project([Component(side="pcb", oid="p1", designator="10U")])
+        res = A102.fn(RunContext(project=proj))
+        self.assertEqual(res.status, "WARN")
+        self.assertIn("标准格式", res.detail)
