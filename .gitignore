@@ -12,3 +12,6 @@ venv/
 fai-report/
 reports/
 _tmp/
+
+# 真实工程文件（用户导出，不进仓库）
+_incoming/

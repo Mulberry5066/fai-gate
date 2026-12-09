@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
-from .reader import Record, parse_file
+from .reader import Record, parse_file, read_bundle
 
 SCH_EXT = ".esch2"
 PCB_EXT = ".epcb2"
@@ -130,40 +130,56 @@ class Project:
 # ---------------------------------------------------------------- 加载
 
 def find_project_roots(path: Path) -> list[Path]:
-    """既接受工程根目录，也接受直接指向 *.eprj3 索引文件的路径。"""
+    """接受工程根目录、*.eprj3 索引文件，或 EDA 导出的工程包（*.epro2 / *.epru）。"""
     p = path.resolve()
     if p.is_dir():
         return [p]
-    if p.suffix.lower() == ".eprj3":
-        return [p.parent]
-    raise FileNotFoundError(f"不是 .eprj3 工程目录或索引文件：{path}")
+    if p.is_file() and p.suffix.lower() in (".eprj3", ".epro2", ".epru"):
+        return [p]
+    raise FileNotFoundError(f"不是 .eprj3 工程目录，也不是 .epro2/.epru 工程包：{path}")
 
 
 def load_project(path: str | Path) -> Project:
     roots = find_project_roots(Path(path))
     root = roots[0]
-    proj = Project(root=root)
-
-    src_files: list[Path] = []
-    for pattern in (f"**/*{SCH_EXT}", f"**/*{PCB_EXT}", f"**/*{PANEL_EXT}", "*.eprj3"):
-        src_files.extend(sorted(root.glob(pattern)))
 
     raw_by_file: dict[str, list[Record]] = {}
-    for f in src_files:
-        records, warns = parse_file(f, strict=False)
-        if not records and warns:
-            proj.warnings.extend(warns)
-            continue
+    if root.is_file():
+        # 单个文件就是整个工程（通常是 .epro2 工程包）：报告目录落在它旁边。
+        proj = Project(root=root.parent)
+        records, warns = read_bundle(root)
+        proj.warnings.extend(warns)
+        rel = root.name
         for r in records:
-            r.file = str(f.relative_to(root)).replace("\\", "/")
-        raw_by_file[str(f)] = records
-        proj.files.append(str(f.relative_to(root)).replace("\\", "/"))
+            r.file = rel
+        raw_by_file[rel] = records
+        proj.files.append(rel)
         for r in records:
             proj.record_counts[r.type] += 1
         proj.records.extend(records)
+        if not records:
+            proj.warnings.append(f"{rel} 里没有解析出任何记录")
+    else:
+        proj = Project(root=root)
+        src_files: list[Path] = []
+        for pattern in (f"**/*{SCH_EXT}", f"**/*{PCB_EXT}", f"**/*{PANEL_EXT}", "*.eprj3"):
+            src_files.extend(sorted(root.glob(pattern)))
 
-    if not proj.files:
-        proj.warnings.append("工程目录里没有找到 .eprj3 / .esch2 / .epcb2 文件")
+        for f in src_files:
+            records, warns = parse_file(f, strict=False)
+            if not records and warns:
+                proj.warnings.extend(warns)
+                continue
+            for r in records:
+                r.file = str(f.relative_to(root)).replace("\\", "/")
+            raw_by_file[str(f)] = records
+            proj.files.append(str(f.relative_to(root)).replace("\\", "/"))
+            for r in records:
+                proj.record_counts[r.type] += 1
+            proj.records.extend(records)
+
+        if not proj.files:
+            proj.warnings.append("工程目录里没有找到 .eprj3 / .esch2 / .epcb2 文件")
 
     _build_components(proj, raw_by_file)
     _build_nets(proj, raw_by_file)

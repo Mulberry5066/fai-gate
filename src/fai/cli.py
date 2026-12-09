@@ -27,7 +27,7 @@ from . import __version__
 from . import report as rpt
 from .checks import CHECKS, RunContext, run_all
 from .eprj3.model import find_project_roots, load_project
-from .eprj3.reader import parse_file
+from .eprj3.reader import parse_file, read_bundle
 from .req import load_requirement
 
 PROG = "fai"
@@ -151,16 +151,23 @@ def _cmd_types(args: argparse.Namespace) -> int:
         print(f"[fai] {exc}", file=sys.stderr)
         return EXIT_ERROR
     root = roots[0]
-    files: list[Path] = []
-    for pat in ("**/*.esch2", "**/*.epcb2", "**/*.epan2"):
-        files.extend(root.glob(pat))
-    if not files:
+    units: list[tuple[str, list, list[str]]] = []
+    if root.is_file():
+        records, warns = read_bundle(root)
+        units.append((root.name, records, warns))
+    else:
+        files: list[Path] = []
+        for pat in ("**/*.esch2", "**/*.epcb2", "**/*.epan2"):
+            files.extend(root.glob(pat))
+        for f in sorted(files):
+            records, warns = parse_file(f, strict=False)
+            rel = str(f.relative_to(root)).replace("\\", "/")
+            units.append((rel, records, warns))
+    if not units:
         print(f"[fai] {root} 下没有 .esch2/.epcb2/.epan2 文件", file=sys.stderr)
         return EXIT_ERROR
     total = 0
-    for f in sorted(files):
-        records, warns = parse_file(f, strict=False)
-        rel = str(f.relative_to(root)).replace("\\", "/")
+    for rel, records, warns in units:
         print(f"\n{rel}  —  {len(records)} 条记录")
         for w in warns:
             print(f"  ! {w}")
@@ -178,7 +185,7 @@ def _cmd_types(args: argparse.Namespace) -> int:
             print(f"  {rtype:<24} {n:>6}   keys: {', '.join(keys[rtype][:12])}")
         if docs:
             print(f"  DOCHEAD 段类型：{', '.join(f'{k}×{v}' for k, v in docs.items())}")
-    print(f"\n合计 {len(files)} 个文件 / {total} 条记录")
+    print(f"\n合计 {len(units)} 个文件 / {total} 条记录")
     return EXIT_PASS
 
 

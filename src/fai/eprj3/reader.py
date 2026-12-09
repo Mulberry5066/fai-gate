@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -116,6 +117,40 @@ def _try_plain_json(text: str) -> list[Record] | None:
     if isinstance(data, dict):
         return [Record(type="__INDEX__", payload=data, file="<index>", index=0)]
     return None
+
+
+BUNDLE_EXT = (".epro2",)          # 嘉立创 EDA 导出的「工程包」= zip，内含 .epru 单元
+UNIT_EXT = (".epru",)             # 工程包里的设计单元（与 .eprj3 同一种记录流）
+_SQLITE_MAGIC = b"SQLite format 3\x00"
+
+
+def read_bundle(path: Path) -> tuple[list[Record], list[str]]:
+    """读一个工程包/设计单元文件，返回 (记录, 警告)。
+
+    - `.epro2`：zip 内可能不止一个 `.epru`（新工程通常一个），逐个解析并保留 `包名/单元名` 作为出处；
+    - `.epru`：直接按记录流解析；
+    - 命中 SQLite（v2 老工程 `.eprj2`）：明确报错，不返回半截数据。
+    """
+    head = path.read_bytes()[:16]
+    if head.startswith(_SQLITE_MAGIC):
+        raise FormatError(
+            f"{path.name} 是 SQLite 格式的老工程（v2），FAI 只读新版记录流；"
+            "请在嘉立创 EDA 里另存为 .epro2 工程包后再检查"
+        )
+    if path.suffix.lower() in BUNDLE_EXT:
+        warnings: list[str] = []
+        records: list[Record] = []
+        with zipfile.ZipFile(path) as z:
+            units = [n for n in z.namelist() if n.lower().endswith(UNIT_EXT)]
+            if not units:
+                raise FormatError(f"{path.name} 里没有 .epru 设计单元，不是可识别的工程包")
+            for name in units:
+                text = z.read(name).decode("utf-8", "replace")
+                for r in parse_records(text, name):
+                    r.file = f"{path.name}/{name}"
+                    records.append(r)
+        return records, warnings
+    return parse_file(path)
 
 
 def parse_file(path: Path, strict: bool = True) -> tuple[list[Record], list[str]]:
