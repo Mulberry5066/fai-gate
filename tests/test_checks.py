@@ -27,18 +27,27 @@ CASES = ROOT / "cases"
 EXPECTED: dict[str, dict[str, str]] = {
     "01_clean_555": {
         "X001": "PASS", "A101": "PASS", "A102": "PASS", "A103": "PASS",
-        "B201": "PASS", "B202": "PASS", "C301": "PASS",
-        "D301": "PASS", "D302": "PASS", "D303": "PASS",
+        "A104": "PASS", "A105": "PASS",
+        "B201": "PASS", "B202": "PASS", "C301": "PASS", "C302": "PASS",
+        "D301": "PASS", "D302": "PASS", "D303": "PASS", "D304": "PASS",
     },
     "02_net_split": {
         "X001": "PASS", "A101": "PASS", "A102": "PASS", "A103": "PASS",
-        "B201": "WARN", "B202": "PASS", "C301": "PASS",
-        "D301": "PASS", "D302": "PASS", "D303": "PASS",
+        "A104": "PASS", "A105": "PASS",
+        "B201": "WARN", "B202": "PASS", "C301": "PASS", "C302": "PASS",
+        "D301": "PASS", "D302": "PASS", "D303": "PASS", "D304": "PASS",
     },
     "03_broken_batch": {
         "X001": "PASS", "A101": "FAIL", "A102": "FAIL", "A103": "FAIL",
-        "B201": "PASS", "B202": "FAIL", "C301": "FAIL",
-        "D301": "WARN", "D302": "PASS", "D303": "FAIL",
+        "A104": "PASS", "A105": "PASS",
+        "B201": "PASS", "B202": "FAIL", "C301": "FAIL", "C302": "WARN",
+        "D301": "WARN", "D302": "PASS", "D303": "FAIL", "D304": "PASS",
+    },
+    "04_defects_extra": {
+        "X001": "PASS", "A101": "PASS", "A102": "PASS", "A103": "PASS",
+        "A104": "WARN", "A105": "WARN",
+        "B201": "PASS", "B202": "PASS", "C301": "PASS", "C302": "WARN",
+        "D301": "PASS", "D302": "PASS", "D303": "PASS", "D304": "WARN",
     },
 }
 
@@ -46,7 +55,11 @@ EXPECTED_VERDICT = {
     "01_clean_555": "PASS",
     "02_net_split": "PASS_WITH_WARNINGS",
     "03_broken_batch": "BLOCK",
+    "04_defects_extra": "PASS_WITH_WARNINGS",
 }
+
+EXPECTED_EXIT = {"01_clean_555": 0, "02_net_split": 0, "03_broken_batch": 1, "04_defects_extra": 0}
+
 
 EXPECTED_EXIT = {"01_clean_555": 0, "02_net_split": 0, "03_broken_batch": 1}
 

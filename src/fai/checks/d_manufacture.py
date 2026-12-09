@@ -124,3 +124,48 @@ D303 = Check(
     fn=_outside_outline,
     severity=SEVERITY_FATAL,
 )
+
+
+def _overlap(ctx: RunContext) -> Result:
+    p = ctx.project
+    if not p.has_pcb:
+        return Result.unknown("工程里没有 PCB，无法检查器件重叠")
+    pcb = [c for c in p.comps("pcb") if c.x is not None and c.y is not None and not c.is_mechanical]
+    if len(pcb) < 2:
+        return Result.unknown("PCB 侧已定位器件不足两个，无法判断重叠")
+    pairs: list[dict] = []
+    for i, a in enumerate(pcb):
+        for b in pcb[i + 1:]:
+            if (a.layer or "") != (b.layer or ""):
+                continue
+            if abs(a.x - b.x) <= 0.2 and abs(a.y - b.y) <= 0.2:
+                pairs.append(
+                    {
+                        "位号": f"{a.designator or '?'} / {b.designator or '?'}",
+                        "层": a.layer or "?",
+                        "坐标": f"({a.x:.2f},{a.y:.2f}) vs ({b.x:.2f},{b.y:.2f})",
+                    }
+                )
+    if not pairs:
+        return Result.ok(f"{len(pcb)} 个已定位器件没有坐标重叠")
+    ev, omitted = take(pairs, ctx.max_evidence)
+    res = Result.warn(
+        f"{len(pairs)} 对器件坐标几乎重合（同位同层，间距 ≤0.2mm）",
+        ev,
+        "多半是复制粘贴没改坐标：两个器件贴在同一个位置，贴片机会把它们叠在一起",
+    )
+    res.samples_omitted = omitted
+    return res
+
+
+D304 = Check(
+    code="D304",
+    title="器件坐标重叠",
+    group=GROUP,
+    judge="同一层上两个器件的中心坐标不得重合或近重合（间距 ≤0.2mm 视为重叠）。",
+    source="元件布局常识；贴片机按坐标贴装，同位元件必然叠件",
+    why_not_drc="DRC 的 clearance 以焊盘为单位，两个器件若焊盘未交叠可能不报；坐标重合属于布局逻辑问题。",
+    fn=_overlap,
+    severity=SEVERITY_MAJOR,
+    heuristic=True,
+)

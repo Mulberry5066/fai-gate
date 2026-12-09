@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .a_integrity import A101, A102, A103
+from .a_integrity import A101, A102, A103, A104, A105
 from .b_consistency import B201, B202
 from .base import (
     FAIL,
@@ -25,13 +25,13 @@ from .base import (
     RunContext,
     take,
 )
-from .c_electrical import C301
-from .d_manufacture import D301, D302, D303
+from .c_electrical import C301, C302
+from .d_manufacture import D301, D302, D303, D304
 from .e_netlist import N101, N102, N103, N104
 from .meta import X001
 
 CHECKS: list[Check] = [
-    X001, A101, A102, A103, B201, B202, C301, D301, D302, D303,  # 工程包输入
+    X001, A101, A102, A103, A104, A105, B201, B202, C301, C302, D301, D302, D303, D304,  # 工程包输入
     N101, N102, N103, N104,                                       # 网表输入
 ]
 

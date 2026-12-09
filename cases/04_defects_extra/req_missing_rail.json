@@ -1,0 +1,10 @@
+{
+  "title": "反例：需求声明了设计里没有的 5V 轨",
+  "source": "用于演示 C301 会拦下「需求与设计不一致」；故意声明 5V 而设计只有 3.3V",
+  "power_rails": [
+    { "name": "3.3V", "voltage": 3.3, "current_ma": 50 },
+    { "name": "5V_USB", "voltage": 5, "current_ma": 500 }
+  ],
+  "interfaces": ["USB 5V 输入"],
+  "constraints": { "layers": 2 }
+}

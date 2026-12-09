@@ -20,9 +20,10 @@ PY = sys.executable
 
 # 与 cases/README.md、docs/目标验收表.md 保持一致的预期
 EXPECTED = {
-    "01_clean_555": {"verdict": "PASS", "exit": 0, "note": "干净工程，10 条判据全过"},
+    "01_clean_555": {"verdict": "PASS", "exit": 0, "note": "干净工程，14 条判据全过"},
     "02_net_split": {"verdict": "PASS_WITH_WARNINGS", "exit": 0, "note": "同义网名拆分 → B201 告警"},
-    "03_broken_batch": {"verdict": "BLOCK", "exit": 1, "note": "6 项不通过 + 1 项告警"},
+    "03_broken_batch": {"verdict": "BLOCK", "exit": 1, "note": "6 项不通过 + 2 项告警"},
+    "04_defects_extra": {"verdict": "PASS_WITH_WARNINGS", "exit": 0, "note": "四类隐性缺陷各一处 → 4 项告警"},
 }
 
 # 网表案例走 `fai netlist`，只读连接意图

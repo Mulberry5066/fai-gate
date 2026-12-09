@@ -1,6 +1,6 @@
 # 测试案例
 
-三个案例，覆盖三种典型场景。每个案例都带 `req.json`（需求），
+七个案例（4 个工程包 + 3 个网表），覆盖健康基线、典型缺陷与边界场景。工程包案例都带 `req.json`（需求），
 预期结论写在下面的表里 —— **表里的一行就是一条可复现的验收标准**。
 
 ```
@@ -43,6 +43,7 @@ cases/01_clean_555/
 | `01_clean_555` | 干净工程，验证「没有误报」 | `PASS` | 0 | `python -m fai check cases/01_clean_555 --req cases/01_clean_555/req.json` |
 | `02_net_split` | 同一个 3.3V 网被写成 `VCC_3V3` 和 `VCC3V3` | `PASS_WITH_WARNINGS` | 0 | 同上，换目录 |
 | `03_broken_batch` | 一次性注入 6 类缺陷 | `BLOCK` | 1 | 同上，换目录 |
+| `04_defects_extra` | 四类隐性缺陷各一处（封装族错配 / 占位值 / 网名电压错 / 坐标重合） | `PASS_WITH_WARNINGS` | 0 | 同上，换目录 |
 | `net_clean` | 健康网表（555 最小系统），验证网表判据不误报 | `PASS` | 0 | `python -m fai netlist cases/net_clean/net_clean.net` |
 | `net_broken` | 位号重复 + 单引脚网络 + 电源轨没去耦 + 悬空器件 | `BLOCK` | 1 | `python -m fai netlist cases/net_broken/net_broken.net` |
 
@@ -97,7 +98,21 @@ FAI 的选择是：**把判断摆出来，把决定权交给人（或 `--strict`
 
 结论 `BLOCK`，6 项不通过 / 1 项告警 / 3 项通过，退出码 1。
 
-## net_clean / net_broken · 网表案例
+## 04_defects_extra · 四类隐性缺陷
+
+**验证什么**：这四类缺陷都不会让 DRC 报警，但会让人在贴片/上电时踩坑。一条一条都能被单独指出来。
+
+| 判据 | 注入的缺陷 | 预期 |
+| --- | --- | --- |
+| `A104` | `R1`（电阻位号）配了 `C0603`（电容封装） | `WARN` |
+| `A105` | `C1` 的值写成 `TBD` | `WARN` |
+| `C302` | 网名 `VCC_5V` 与需求里的 3.3V 电源轨同名不同压 | `WARN` |
+| `D304` | `C2`（130.05,100）与 `R1`（130,100）同层近重合 | `WARN` |
+
+其余 10 条判据应全过。整体结论 `PASS_WITH_WARNINGS`、退出码 0；加 `--strict` 后升级为 `BLOCK`、退出码 1
+（这四条都是启发式判据，默认只告警）。
+
+## net_clean · 健康网表
 
 这两个案例是 **KiCad 导出的网表**（`(export (components ...) (nets ...))`），不是工程包 ——
 `fai netlist` 读的是**连接意图**，和 `fai check` 读设计文件是两个入口：
