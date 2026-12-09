@@ -32,6 +32,9 @@ jobs:
       - name: 三个案例的预期结果
         run: python scripts/run_cases.py
 
+      - name: canonical 文件与生成器一致
+        run: python scripts/gen_canonical.py --check
+
       - name: 默认模式下 02 只告警（不阻断）
         shell: bash
         run: |
