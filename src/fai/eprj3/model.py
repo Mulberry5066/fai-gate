@@ -251,15 +251,24 @@ def _build_components(proj: Project, raw_by_file: dict[str, list[Record]]) -> No
 
 
 def _net_name(r: Record) -> str:
-    """网络名：优先载荷里的 name/netName；否则用 id。
+    """网络名：优先载荷里的 name/netName；否则从 id 取。
 
-    真实 v4 工程包里 `NET` 的 id 是数组（`["NET","GND"]`），字符串化会变成
-    `"['NET', 'GND']"`，所以这里要拆开取末位。
+    真实 v4 工程包里 `NET` 的 `id` 是**数组**（`["NET","GND"]`），既可能是真数组，
+    也可能是被序列化成的字符串 `'["NET","GND"]'`，两种都要能拆。
     """
-    name, _ = _pick(r.payload, ("name", "netName"))
+    name, _ = _pick(r.payload, ("name", "netName", "net"))
+    if isinstance(name, (list, tuple)) and name:
+        return str(name[-1]) if name[-1] else ""
     if name:
         return str(name)
     oid = r.oid
+    if isinstance(oid, str) and oid[:1] == "[":
+        try:
+            arr = json.loads(oid)
+        except (ValueError, TypeError):
+            arr = None
+        if isinstance(arr, list) and arr:
+            return str(arr[-1]) if arr[-1] else ""
     if isinstance(oid, (list, tuple)):
         for part in reversed(oid):
             if isinstance(part, str) and part:
