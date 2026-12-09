@@ -59,6 +59,12 @@ class RunContext:
     req: Any = None              # fai.req.Requirement | None
     strict: bool = False         # 把启发式告警升级为不通过
     max_evidence: int = 10
+    netlist: Any = None          # fai.netlist.Netlist（仅 netlist 模式）
+
+    @property
+    def kind(self) -> str:
+        """这份输入是什么：project（设计工程）还是 netlist（连接意图）。"""
+        return "netlist" if self.netlist is not None else "project"
 
 
 CheckFn = Callable[[RunContext], Result]
@@ -75,6 +81,7 @@ class Check:
     fn: CheckFn
     severity: str = SEVERITY_MAJOR
     heuristic: bool = False      # True = 启发式，默认只出 WARN
+    needs: str = "project"       # 这条判据吃哪种输入：project / netlist
 
     def run(self, ctx: RunContext) -> dict[str, Any]:
         try:

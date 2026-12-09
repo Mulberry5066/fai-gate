@@ -62,8 +62,20 @@ class TestCaseExpectations(unittest.TestCase):
     def test_all_checks_registered(self):
         codes = [c.code for c in CHECKS]
         self.assertEqual(len(codes), len(set(codes)), "判据代码重复")
+        project_codes = {c.code for c in CHECKS if c.needs == "project"}
+        netlist_codes = {c.code for c in CHECKS if c.needs == "netlist"}
+        self.assertEqual(netlist_codes, {"N101", "N102", "N103", "N104"})
         for name, table in EXPECTED.items():
-            self.assertEqual(set(codes), set(table), f"{name} 的预期表与注册表不一致")
+            self.assertEqual(project_codes, set(table), f"{name} 的预期表与注册表不一致")
+
+
+    def test_missing_req_makes_c301_unknown(self):
+        """没给需求文件时，C301 必须是「无法判定」，不能悄悄算通过。"""
+        proj = load_project(CASES / "01_clean_555")
+        ctx = RunContext(project=proj, req=None)
+        got = {f["code"]: f for f in run_all(ctx)}
+        self.assertEqual(got["C301"]["status"], "UNKNOWN")
+
 
     def test_expected_statuses(self):
         for name, table in EXPECTED.items():

@@ -98,6 +98,16 @@ python -m fai check cases/01_clean_555 --req-text "5V 电源轨，最大 1A。" 
 python -m fai req --text "3.3V 单电源供电，容差 ±5%，最大 100mA。" --out case_req.json
 ```
 
+工程包之外，还能直接读**网表**（连接意图）—— 悬空引脚、电源轨没去耦、位号重复这类问题只在网表里看得见：
+
+```bash
+# 健康网表 —— 4 条判据全过
+python -m fai netlist cases/net_clean/net_clean.net
+
+# 缺陷网表 —— 位号重复 + 单引脚网络 + 电源轨去掉耦 + 悬空器件，应 BLOCK（退出码 1）
+python -m fai netlist cases/net_broken/net_broken.net
+```
+
 一次跑完三个案例并核对预期（CI 与演示视频用这个）：
 
 ```bash
@@ -120,12 +130,19 @@ python -m unittest discover -s tests -t .
 | `02_net_split` | 同一个 3.3V 网被写成 `VCC_3V3` 与 `VCC3V3` 两个名字 | `PASS_WITH_WARNINGS`（B201 告警）<br>加 `--strict` 后 `BLOCK` | 0（`--strict` 时 1） |
 | `03_broken_batch` | 器件缺封装 + 位号重复 + 只在 PCB 出现的器件 + 网名重复定义 + 缺 5V 电源轨 + 器件在板框外 + 无安装孔 | `BLOCK`（6 不通过 / 1 告警 / 3 通过） | 1 |
 
+网表案例（`fai netlist`，只读连接关系）：
+
+| 案例 | 注入了什么缺陷 | 预期结论 | 退出码 |
+| --- | --- | --- | --- |
+| `net_clean` | 无（555 最小系统的完整网表） | `PASS`（4 条全过） | 0 |
+| `net_broken` | 位号 `R1` 重复 + `Net-(U2-Pad5)` 只连一个引脚 + `+5V` 上没有去耦电容 + `D1` 一个引脚都没接 | `BLOCK`（1 不通过 / 3 告警） | 1 |
+
 完整逐条预期见 [`cases/README.md`](cases/README.md)。
 想直接看输出长什么样（不用运行）：[`docs/示例-验收报告.md`](docs/示例-验收报告.md) —— 03 案例的完整报告原文。
 
 ## 7. 判据
 
-当前 **10 条**，分五组：
+当前 **14 条**，分六组（10 条读工程包，4 条读网表）：
 
 | 组 | 管什么 | 现有判据 |
 | --- | --- | --- |
@@ -134,6 +151,7 @@ python -m unittest discover -s tests -t .
 | B | 一致性：两侧对不对得上 | `B201` 同义网名疑似拆分 · `B202` 网名重复定义 |
 | C | 电气：能不能按需求工作 | `C301` 需求电源轨未实现 |
 | D | 可制造：做不做得出来 | `D301` 缺安装孔 · `D302` 板框缺失 · `D303` 器件在板框外 |
+| N | 网表：连接意图对不对（`fai netlist`） | `N101` 单引脚网络 · `N102` 电源轨缺去耦 · `N103` 悬空元件 · `N104` 位号重复 |
 
 列出全部判据的定义、依据、以及「为什么 DRC 抓不到」：
 
@@ -185,8 +203,8 @@ MCP 适配排在判据稳定之后（见路线图），届时只包三件事：`
 
 ## 11. 当前限制（诚实清单）
 
-- **判据只覆盖 10 条**，其中 3 条是启发式（`B201` / `D301`），默认只告警，`--strict` 才拦。
-- **未接网表**：涉及连接关系的电气判据（如去耦、单点网络）尚未实现，因为需要网表输入；报告里会明确标注「未提供网表」而不是假装通过。
+- **判据覆盖 14 条**（工程包 10 条 + 网表 4 条），其中 5 条是启发式（`B201` / `D301` / `N101` / `N102` 等），默认只告警，`--strict` 才拦。
+- **网表只认 KiCad 的 s-expression 格式（`.net`）**：AD/Eagle 需先在各自 EDA 里导出 KiCad 网表；其他格式明确报错，不猜。工程包里没有网表时，涉及连接关系的判据不跑，报告会写明原因。
 - **测试案例是构造的 fixture，且未过官方校验器**：三个案例按 `.eprj3` 目录结构与记录信封（`{"type":...}||{...}|`）构造，**信封合规、schema 宽松** —— 用 `lceda-pro format validate` 跑会报 19 个错误（缺 `zIndex`/`partId`/`attrs` 等编辑器总是写出的必填字段），因为它们的用途是回归判据逻辑，不是拿去打开。真实工程里这些字段一定存在，取值路径也已按客户端实测对齐，详见 [真实格式笔记](真实格式笔记.md)。真实工程请先跑 `python -m fai types <工程>`；字段解析不到时相关判据会返回 `UNKNOWN` 而不是猜。
 - **一个例外（2026-12-08 补）**：`examples/canonical/mini.epcb` 是唯一**过官方校验器**的文件（`lceda-pro format validate` → `ok:true`，0 error / 0 warning），由 `scripts/gen_canonical.py` 确定性生成、`tests/test_canonical.py` 钉住口径。它证明「我们读得懂官方承认的合法文件」；三个 case 里的 sch/pcb 仍是构造文件，用途是覆盖判据场景而不是当格式范本。
 - **PCB Source API 侧**：本项目不做 PCB 编辑，只读；不依赖 alpha 的 PCB Source API。

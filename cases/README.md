@@ -43,6 +43,8 @@ cases/01_clean_555/
 | `01_clean_555` | 干净工程，验证「没有误报」 | `PASS` | 0 | `python -m fai check cases/01_clean_555 --req cases/01_clean_555/req.json` |
 | `02_net_split` | 同一个 3.3V 网被写成 `VCC_3V3` 和 `VCC3V3` | `PASS_WITH_WARNINGS` | 0 | 同上，换目录 |
 | `03_broken_batch` | 一次性注入 6 类缺陷 | `BLOCK` | 1 | 同上，换目录 |
+| `net_clean` | 健康网表（555 最小系统），验证网表判据不误报 | `PASS` | 0 | `python -m fai netlist cases/net_clean/net_clean.net` |
+| `net_broken` | 位号重复 + 单引脚网络 + 电源轨没去耦 + 悬空器件 | `BLOCK` | 1 | `python -m fai netlist cases/net_broken/net_broken.net` |
 
 > 环境要求：`PYTHONPATH=src`（或 `pip install -e .` 之后直接用 `fai`）。
 > 报告默认写到 `<工程>/fai-report/`，含 `gate.json`、`GATE.md`、`GATE.html`。
@@ -94,6 +96,22 @@ FAI 的选择是：**把判断摆出来，把决定权交给人（或 `--strict`
 外加一个：没有安装孔 → D301 `WARN`（启发式，不阻断）。
 
 结论 `BLOCK`，6 项不通过 / 1 项告警 / 3 项通过，退出码 1。
+
+## net_clean / net_broken · 网表案例
+
+这两个案例是 **KiCad 导出的网表**（`(export (components ...) (nets ...))`），不是工程包 ——
+`fai netlist` 读的是**连接意图**，和 `fai check` 读设计文件是两个入口：
+
+| 案例 | 注入的缺陷 | 对应判据 | 预期 |
+| --- | --- | --- | --- |
+| `net_clean` | 无 | — | 4 条全 `PASS`，退出码 0 |
+| `net_broken` | `R1` 出现两次 | `N104` 位号重复 | `FAIL` |
+| `net_broken` | `Net-(U2-Pad5)` 只有 1 个引脚 | `N101` 单引脚网络 | `WARN`（`--strict` → `FAIL`） |
+| `net_broken` | `+5V` 上没有跨到 GND 的电容 | `N102` 电源轨缺去耦 | `WARN`（`--strict` → `FAIL`） |
+| `net_broken` | `D1` 一个引脚都没接 | `N103` 悬空元件 | `WARN`（`--strict` → `FAIL`） |
+
+为什么用 KiCad 网表而不是立创 EDA 自己的网表：它是跨 EDA 都能拿到的连接意图文本格式，
+AD / Eagle / 立创都能导出或转成它；`fai netlist` 对非 KiCad 格式会**明确报错**，不猜。
 
 ## 这些案例的数据从哪来
 

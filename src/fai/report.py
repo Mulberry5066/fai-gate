@@ -153,6 +153,8 @@ def _evidence_table(rows: list[dict[str, Any]]) -> str:
 
 
 def render_markdown(gate: dict[str, Any]) -> str:
+    pj = gate["project"]
+    is_netlist = pj.get("kind") == "netlist"
     t = gate["tally"]
     v = gate["verdict"]
     lines: list[str] = []
@@ -160,7 +162,12 @@ def render_markdown(gate: dict[str, Any]) -> str:
     lines.append(f"# FAI 验收报告 · {title}")
     lines.append("")
     lines.append(f"- **结论：{v} —— {gate['verdict_zh']}**")
-    lines.append(f"- 工程：`{gate['project'].get('root', '?')}`")
+    lines.append(f"- 来源：`{pj.get('root', '?')}`")
+    if is_netlist:
+        lines.append(
+            f"- 网表：`{pj.get('file', '?')}`"
+            f"（器件 {pj.get('components', 0)} · 网络 {pj.get('nets', 0)} · 引脚 {pj.get('pins', 0)}）"
+        )
     lines.append(f"- 生成时间：{gate['generated_at']}")
     lines.append(f"- 工具：fai {gate['tool']['version']}（schema {gate['schema']}）")
     lines.append("")
@@ -212,7 +219,31 @@ def render_markdown(gate: dict[str, Any]) -> str:
             lines.append(_evidence_table(f["evidence"]))
             lines.append("")
 
-    cov = gate["project"].get("coverage") or {}
+    if is_netlist:
+        lines.append("## 网表判据说明")
+        lines.append("")
+        lines.append("这四条判据读的是**连接意图**（谁接到谁），不是设计文件：")
+        lines.append("")
+        lines.append("- N101 单引脚网络：一根线只连一个引脚 = 该引脚悬空（测试点除外，故只告警）")
+        lines.append("- N102 电源轨去掉耦：电源网络上看不到跨到 GND 的电容（纯数字电源除外，故只告警）")
+        lines.append("- N103 悬空元件：器件放上去了但一个引脚都没接")
+        lines.append("- N104 位号重复：同位号出现多次，BOM/贴片必错")
+        lines.append("")
+        for w in pj.get("warnings") or []:
+            lines.append(f"- 网表告警：{w}")
+        lines.append("")
+        req = gate.get("requirement")
+        if req:
+            lines.append("## 需求条目")
+            lines.append("")
+            for r in req.get("power_rails") or []:
+                lines.append(f"- 电源轨 {r.get('name')}：{r.get('voltage')}V / {r.get('current_ma')}mA")
+            lines.append("")
+        lines.append("> 网表判据只覆盖连接关系；封装、坐标、板框这类「画得对不对」不在网表里，需要工程包（fai check）。")
+        lines.append("")
+        return "\n".join(lines)
+
+    cov = pj.get("coverage") or {}
     lines.append("## 解析覆盖与局限")
     lines.append("")
     lines.append("这份报告只对**实际解析到的数据**负责。本次读到的内容如下：")
@@ -318,6 +349,21 @@ def render_html(gate: dict[str, Any]) -> str:
     cov = gate["project"].get("coverage") or {}
     comp = gate["project"].get("components") or {}
     net = gate["project"].get("nets") or {}
+    pj2 = gate["project"]
+    if pj2.get("kind") == "netlist":
+        cov_rows = (
+            f"<tr><td>器件</td><td>{pj2.get('components', 0)}</td></tr>"
+            f"<tr><td>网络</td><td>{pj2.get('nets', 0)}</td></tr>"
+            f"<tr><td>引脚</td><td>{pj2.get('pins', 0)}</td></tr>"
+        )
+    else:
+        cov_rows = (
+            f"<tr><td>器件（原理图 / PCB）</td><td>{comp.get('sch',0)} / {comp.get('pcb',0)}</td></tr>"
+            f"<tr><td>网名（原理图 / PCB）</td><td>{net.get('sch',0)} / {net.get('pcb',0)}</td></tr>"
+            f"<tr><td>带封装 / 带坐标的器件</td><td>{cov.get('components_with_footprint',0)} / {cov.get('components_with_position',0)}</td></tr>"
+            f"<tr><td>板框</td><td>{'已识别' if cov.get('board_outline') else '未识别'}</td></tr>"
+            f"<tr><td>未使用的记录类型</td><td>{esc('、'.join(cov.get('unmapped_record_types') or []) or '无')}</td></tr>"
+        )
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>FAI 验收报告 · {esc(title)}</title>
@@ -336,7 +382,7 @@ ul{{margin:6px 0;padding-left:20px}} table.ev{{margin-top:8px;font-size:12.5px}}
 code{{background:#eef1f4;padding:1px 5px;border-radius:4px}}
 </style></head><body><div class="wrap">
 <h1>FAI 验收报告 · {esc(title)}</h1>
-<div class="meta">工程 <code>{esc(gate['project'].get('root', '?'))}</code> · {esc(gate['generated_at'])} · fai {esc(gate['tool']['version'])}</div>
+<div class="meta">{'网表' if gate['project'].get('kind')=='netlist' else '工程'} <code>{esc(gate['project'].get('root', '?'))}</code> · {esc(gate['generated_at'])} · fai {esc(gate['tool']['version'])}</div>
 <div class="badge" style="background:{_COLOR.get('FAIL' if v=='BLOCK' else ('UNKNOWN' if v=='NEEDS_REVIEW' else ('WARN' if v=='PASS_WITH_WARNINGS' else 'PASS')), '#333')}">{esc(v)} · {esc(gate['verdict_zh'])}</div>
 <div class="meta">不通过 {t.get('FAIL',0)} · 待复核 {t.get('UNKNOWN',0)} · 告警 {t.get('WARN',0)} · 通过 {t.get('PASS',0)}</div>
 {trace_html}
@@ -345,17 +391,13 @@ code{{background:#eef1f4;padding:1px 5px;border-radius:4px}}
 {''.join(rows)}</table>
 <h2>逐条证据</h2>
 {''.join(detail_blocks) or '<p>全部通过，无问题项。</p>'}
-<h2>解析覆盖与局限</h2>
+<h2>{'网表统计' if gate['project'].get('kind')=='netlist' else '解析覆盖与局限'}</h2>
 <table>
 <tr><th>项</th><th>值</th></tr>
-<tr><td>源文件 / 记录</td><td>{gate['project'].get('files',0)} / {gate['project'].get('records',0)}</td></tr>
-<tr><td>器件（原理图 / PCB）</td><td>{comp.get('sch',0)} / {comp.get('pcb',0)}</td></tr>
-<tr><td>网名（原理图 / PCB）</td><td>{net.get('sch',0)} / {net.get('pcb',0)}</td></tr>
-<tr><td>带封装 / 带坐标的器件</td><td>{cov.get('components_with_footprint',0)} / {cov.get('components_with_position',0)}</td></tr>
-<tr><td>板框</td><td>{'已识别' if cov.get('board_outline') else '未识别'}</td></tr>
-<tr><td>未使用的记录类型</td><td>{esc('、'.join(cov.get('unmapped_record_types') or []) or '无')}</td></tr>
+<tr><td>{'网表文件' if gate['project'].get('kind')=='netlist' else '源文件 / 记录'}</td><td>{esc(str(gate['project'].get('file',''))) if gate['project'].get('kind')=='netlist' else str(gate['project'].get('files',0)) + ' / ' + str(gate['project'].get('records',0))}</td></tr>
+{cov_rows}
 </table>
-<p class="meta">未提供网表时，涉及连接关系的电气判据返回「无法判定」而非「通过」。</p>
+<p class="meta">{'网表判据只覆盖连接关系；封装、坐标、板框需要工程包（fai check）。' if gate['project'].get('kind')=='netlist' else '未提供网表时，涉及连接关系的电气判据返回「无法判定」而非「通过」。'}</p>
 </div></body></html>
 """
 

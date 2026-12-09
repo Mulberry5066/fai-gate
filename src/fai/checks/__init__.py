@@ -27,15 +27,20 @@ from .base import (
 )
 from .c_electrical import C301
 from .d_manufacture import D301, D302, D303
+from .e_netlist import N101, N102, N103, N104
 from .meta import X001
 
-CHECKS: list[Check] = [X001, A101, A102, A103, B201, B202, C301, D301, D302, D303]
+CHECKS: list[Check] = [
+    X001, A101, A102, A103, B201, B202, C301, D301, D302, D303,  # 工程包输入
+    N101, N102, N103, N104,                                       # 网表输入
+]
 
 CHECK_BY_CODE = {c.code: c for c in CHECKS}
 
 
 def run_all(ctx: RunContext) -> list[dict[str, Any]]:
-    return [c.run(ctx) for c in CHECKS]
+    """只跑「吃这种输入」的判据 —— 拿工程包去跑网表判据只会得到一堆假警告。"""
+    return [c.run(ctx) for c in CHECKS if c.needs == ctx.kind]
 
 
 __all__ = [

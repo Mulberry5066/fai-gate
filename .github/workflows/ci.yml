@@ -107,6 +107,51 @@ jobs:
           fi
           echo "中文需求 -> 判定 链路正常"
 
+      - name: 网表判据（健康网表必须全过）
+        run: python -m fai netlist cases/net_clean/net_clean.net --out reports/net_clean
+
+      - name: 网表缺陷必须被拦下（N104 位号重复）
+        shell: bash
+        run: |
+          set +e
+          python -m fai netlist cases/net_broken/net_broken.net --out reports/net_broken --quiet
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then
+            echo "net_broken 预期退出码 1（BLOCK），实际 $code" >&2
+            exit 1
+          fi
+          echo "网表缺陷被正确拦截"
+
+      - name: 网表 strict 语义（只有告警时默认放行、strict 拦截）
+        shell: bash
+        run: |
+          set +e
+          python -m fai netlist cases/net_warn_only/net_warn_only.net --out /tmp/nw1 --quiet
+          lax=$?
+          python -m fai netlist cases/net_warn_only/net_warn_only.net --strict --out /tmp/nw2 --quiet
+          strict=$?
+          set -e
+          if [ "$lax" -ne 0 ] || [ "$strict" -ne 1 ]; then
+            echo "net_warn_only 预期 默认 0 / strict 1，实际 $lax / $strict" >&2
+            exit 1
+          fi
+          echo "网表 strict 语义正确"
+
+      - name: 非 KiCad 网表必须报输入错误（不猜格式）
+        shell: bash
+        run: |
+          set +e
+          printf '<eagle></eagle>' > /tmp/bad.net
+          python -m fai netlist /tmp/bad.net --out /tmp/badout --quiet
+          code=$?
+          set -e
+          if [ "$code" -ne 3 ]; then
+            echo "非 KiCad 网表预期退出码 3（输入错误），实际 $code" >&2
+            exit 1
+          fi
+          echo "格式不支持时明确报错"
+
       - name: 生成三份报告
         shell: bash
         run: |

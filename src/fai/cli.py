@@ -29,6 +29,7 @@ from . import report as rpt
 from .checks import CHECKS, RunContext, run_all
 from .eprj3.model import find_project_roots, load_project
 from .eprj3.reader import parse_file, read_bundle
+from .netlist import NetlistError, load_netlist
 from .reqtext import parse_requirement_text
 from .req import load_requirement
 
@@ -113,17 +114,33 @@ def _cmd_check(args: argparse.Namespace) -> int:
     )
 
     out_dir = Path(args.out) if args.out else proj.root / "fai-report"
+    _emit_gate(gate, out_dir, args.quiet, args.verbose)
+
+    if args.json:
+        print(rpt.dump_json(gate))
+
+    return _VERDICT_EXIT.get(gate["verdict"], EXIT_ERROR)
+
+
+def _emit_gate(gate: dict[str, Any], out_dir: Path, quiet: bool, verbose: bool) -> None:
+    """把 gate 写成三份报告并打到终端。check 与 netlist 共用这一份。"""
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "gate.json").write_text(rpt.dump_json(gate), encoding="utf-8")
     (out_dir / "GATE.md").write_text(rpt.render_markdown(gate), encoding="utf-8")
     (out_dir / "GATE.html").write_text(rpt.render_html(gate), encoding="utf-8")
 
-    if not args.quiet:
+    if not quiet:
         use_color = _color_on(sys.stdout)
-        title = (req.title if req else "") or "（未提供需求文件）"
-        print()
-        print(f"FAI 验收 · {title}")
-        print(f"工程：{gate['project']['root']}")
+        pj = gate["project"]
+        if pj.get("kind") == "netlist":
+            print()
+            print(f"FAI 网表验收 · {pj.get('file', '?')}")
+            print(f"来源：{pj.get('root', '?')}")
+        else:
+            title = (gate.get("requirement") or {}).get("title") or "（未提供需求文件）"
+            print()
+            print(f"FAI 验收 · {title}")
+            print(f"工程：{pj['root']}")
         t = gate["tally"]
         print(
             f"结论：{gate['verdict']} —— {gate['verdict_zh']}   "
@@ -133,7 +150,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         print("-" * 72)
         shown = 0
         for f in gate["findings"]:
-            if f["status"] == "PASS" and not args.verbose:
+            if f["status"] == "PASS" and not verbose:
                 continue
             sym = _MARK.get(f["status"], "?")
             line = f"  {sym} {f['code']}  {f['title']}  ——  {f['detail']}"
@@ -148,9 +165,28 @@ def _cmd_check(args: argparse.Namespace) -> int:
         print(f"      {out_dir / 'GATE.html'}")
         print(f"      {out_dir / 'gate.json'}")
 
+
+def _cmd_netlist(args: argparse.Namespace) -> int:
+    try:
+        nl = load_netlist(args.netlist)
+    except NetlistError as exc:
+        print(f"[fai] 无法读取网表：{exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except OSError as exc:
+        print(f"[fai] 无法读取网表：{exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+    for w in nl.warnings:
+        print(f"[fai] 网表告警：{w}", file=sys.stderr)
+
+    ctx = RunContext(project=None, netlist=nl, strict=args.strict)
+    findings = run_all(ctx)
+    gate = rpt.build_gate(nl.summary(), findings, version=__version__, strict=args.strict)
+
+    out_dir = Path(args.out) if args.out else Path(nl.path.parent) / "fai-report"
+    _emit_gate(gate, out_dir, args.quiet, args.verbose)
     if args.json:
         print(rpt.dump_json(gate))
-
     return _VERDICT_EXIT.get(gate["verdict"], EXIT_ERROR)
 
 
@@ -286,6 +322,15 @@ def build_parser() -> argparse.ArgumentParser:
     pi = sub.add_parser("inspect", help="打印解析概况")
     pi.add_argument("project", help=".eprj3 工程目录")
     pi.set_defaults(fn=_cmd_inspect)
+
+    pn = sub.add_parser("netlist", help="对 KiCad 网表跑连接意图判据（N 组）")
+    pn.add_argument("netlist", help="KiCad 导出的 .net 网表文件")
+    pn.add_argument("--strict", action="store_true", help="把启发式告警升级为不通过")
+    pn.add_argument("--out", help="报告输出目录（默认放网表同级的 fai-report/）")
+    pn.add_argument("--json", action="store_true", help="把 gate.json 打到 stdout")
+    pn.add_argument("--quiet", action="store_true", help="不打印终端结论")
+    pn.add_argument("--verbose", action="store_true", help="连同通过的判据一起列出")
+    pn.set_defaults(fn=_cmd_netlist)
 
     pq = sub.add_parser("req", help="把一句中文需求拆成 req.json（只翻译，不判决）")
     pq.add_argument("--text", help="中文需求原文")
