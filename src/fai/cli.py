@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -306,6 +307,67 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     return serve()
 
 
+def _cmd_demo(args: argparse.Namespace) -> int:
+    """一条命令跑完两套合成夹具：干净的应通过、有缺陷的应被拦下。
+
+    评审 / 第一次上手的人不需要准备工程包，装完就能看到「结论 + 证据」长什么样。
+    """
+    assets = Path(__file__).resolve().parent / "demo"
+    if not assets.exists():
+        print("[fai] 安装包缺少 demo 夹具（pip 安装不完整？）", file=sys.stderr)
+        return EXIT_ERROR
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+
+    cases = [
+        ("clean", "干净基线", "PASS"),
+        ("broken", "缺陷合集", "BLOCK"),
+    ]
+    rows: list[tuple[str, str, dict[str, int], Path]] = []
+    ok = True
+    for folder, label, want in cases:
+        target = out / folder
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(assets / folder, target)
+        try:
+            proj = load_project(target)
+            req = load_requirement(target / "req.json")
+        except (OSError, ValueError) as exc:
+            print(f"[fai] demo 夹具加载失败：{exc}", file=sys.stderr)
+            return EXIT_ERROR
+        gate = rpt.build_gate(
+            proj.summary(),
+            run_all(RunContext(project=proj, req=req, strict=args.strict)),
+            requirement=req.to_dict(),
+            version=__version__,
+            strict=args.strict,
+        )
+        report_dir = target / "fai-report"
+        _emit_gate(gate, report_dir, quiet=True, verbose=False)
+        counts = {s: sum(1 for f in gate["findings"] if f["status"] == s) for s in ("FAIL", "WARN", "UNKNOWN")}
+        rows.append((label, gate["verdict"], counts, report_dir))
+        if gate["verdict"] != want:
+            ok = False
+
+    print()
+    print("FAI demo · 两套合成夹具")
+    print(f"输出目录：{out}")
+    print()
+    for label, verdict, counts, report_dir in rows:
+        print(
+            f"  {label:<6} {verdict:<20} 不通过 {counts['FAIL']} · 告警 {counts['WARN']} · 待复核 {counts['UNKNOWN']}"
+        )
+        print(f"         报告：{report_dir / 'GATE.html'}")
+    print()
+    if ok:
+        print("两种结论都符合预期：干净工程放行、缺陷工程被拦。")
+        print("下一步：`fai serve` 打开网页版，或 `fai check <你的工程> --req-text \"3.3V 供电，带 I2C\"` 跑自己的板子。")
+        return EXIT_PASS
+    print("[fai] demo 结论与预期不符 —— 这本身是个 bug，请把输出贴到 issue。", file=sys.stderr)
+    return EXIT_ERROR
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     """本地网页界面：拖工程包出验收单（只在 127.0.0.1 上跑）。"""
     from .web import serve as web_serve
@@ -364,6 +426,11 @@ def build_parser() -> argparse.ArgumentParser:
     pq.add_argument("--title", help="需求标题")
     pq.add_argument("--out", help="输出 req.json 路径（默认打印到 stdout）")
     pq.set_defaults(fn=_cmd_req)
+
+    pd = sub.add_parser("demo", help="一条命令跑两套内置夹具（干净通过 / 缺陷被拦）")
+    pd.add_argument("--out", default="fai-demo", help="输出目录（默认 ./fai-demo）")
+    pd.add_argument("--strict", action="store_true", help="把启发式告警按不通过处理")
+    pd.set_defaults(fn=_cmd_demo)
 
     pm = sub.add_parser("mcp", help="以 MCP stdio 服务运行（给 Agent 调 check/rules/report）")
     pm.set_defaults(fn=_cmd_mcp)

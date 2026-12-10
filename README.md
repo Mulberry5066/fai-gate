@@ -60,24 +60,30 @@ fai check MyBoard --req req.json --md GATE.md --strict   # 落到磁盘的工程
 零第三方依赖，只要 Python 3.10+。
 
 ```bash
-git clone <repo>
+# 方式 A：一条命令装成 `fai` 命令（推荐给只想看结果的人）
+pip install "fai @ git+https://github.com/Mulberry5066/fai-gate.git"
+fai demo                 # 两套内置夹具：干净工程通过 / 缺陷工程被拦
+
+# 方式 B：从源码跑（给想改判据的人）
+git clone https://github.com/Mulberry5066/fai-gate.git
 cd fai
+$env:PYTHONPATH="src"    # Windows PowerShell；macOS/Linux: export PYTHONPATH=src
+python -m fai demo       # Windows 上若报 9009（`python` 是应用商店占位符），换成 py -3
 
-# 方式 A：不安装，直接用（推荐先试这个）
-# Windows PowerShell:
-$env:PYTHONPATH="src"
-# macOS / Linux:
-export PYTHONPATH=src
-python -m fai --help        # Windows 上若报 9009（`python` 是应用商店占位符），把它换成 py -3
-
-# 方式 B：装成命令
+# 方式 C：装成可编辑命令
 pip install -e .
-fai --help
+fai --version
 ```
+
+`fai demo` 是给评审和第一次上手的人准备的：不下载任何工程包，跑完直接在 `./fai-demo/` 里留两份 `GATE.html`
+（一份 `PASS`、一份 `BLOCK`），能看到「结论 + 每条判据的依据 + 证据行」长什么样。
 
 ## 5. 三分钟跑通
 
 ```bash
+fai demo            # 两套内置夹具，约 1 秒
+
+# 或者跑自己的工程（下面用仓库里的用例演示）
 # 干净工程 —— 应该通过
 python -m fai check cases/01_clean_555 --req cases/01_clean_555/req.json
 

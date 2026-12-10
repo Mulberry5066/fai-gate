@@ -1,0 +1,14 @@
+{
+  "title": "555 呼吸灯（3.3V + 5V 双电源）· 缺陷合集用例",
+  "power_rails": [
+    { "name": "3.3V", "voltage": 3.3, "current_ma": 50 },
+    { "name": "5V", "voltage": 5.0, "current_ma": 300 }
+  ],
+  "interfaces": ["USB 5V 输入", "2 线电源输入"],
+  "must_have": [
+    { "id": "R001", "text": "3.3V 与 5V 两路供电", "check": "C301" },
+    { "id": "R002", "text": "LED 呼吸效果由 555 振荡驱动" },
+    { "id": "R003", "text": "可螺接固定（至少 1 个 M3 安装孔）", "check": "D301" }
+  ],
+  "constraints": { "layers": 2 }
+}
