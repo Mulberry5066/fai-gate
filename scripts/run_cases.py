@@ -47,7 +47,8 @@ def run_case(name: str, strict: bool) -> tuple[str, int, dict]:
     env_cmd = " ".join(cmd)
     proc = subprocess.run(
         cmd, cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
-        env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")},
+        env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src"),
+             "PYTHONIOENCODING": "utf-8"},
     )
     gate = {}
     text = proc.stdout.strip()
@@ -69,7 +70,8 @@ def run_netlist(name: str, strict: bool) -> tuple[str, int, dict]:
         cmd.append("--strict")
     proc = subprocess.run(
         cmd, cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8",
-        env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")},
+        env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src"),
+             "PYTHONIOENCODING": "utf-8"},
     )
     gate = {}
     text = proc.stdout.strip()

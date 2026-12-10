@@ -6,6 +6,7 @@
     types    打印工程里每种记录类型的出现次数与字段名（适配真实工程用）
     inspect  打印工程解析概况（JSON）
     req      把一句中文需求拆成 req.json（只翻译，不判决）
+    serve    启动本地网页界面（拖工程包出验收单）
     version
 
 退出码（给 CI 用）：
@@ -305,6 +306,20 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     return serve()
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    """本地网页界面：拖工程包出验收单（只在 127.0.0.1 上跑）。"""
+    from .web import serve as web_serve
+
+    httpd = web_serve(port=args.port, open_browser=not args.no_open)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[fai] 已退出")
+    finally:
+        httpd.server_close()
+    return EXIT_PASS
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=PROG, description="FAI — AI 硬件验收台：一张带证据的验收单")
     p.add_argument("--version", action="version", version=f"{PROG} {__version__}")
@@ -352,6 +367,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     pm = sub.add_parser("mcp", help="以 MCP stdio 服务运行（给 Agent 调 check/rules/report）")
     pm.set_defaults(fn=_cmd_mcp)
+
+    ps = sub.add_parser("serve", help="启动本地网页界面（拖文件出验收单）")
+    ps.add_argument("--port", type=int, default=8765, help="端口（默认 8765）")
+    ps.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
+    ps.set_defaults(fn=_cmd_serve)
 
     pv = sub.add_parser("version", help="版本信息")
     pv.set_defaults(fn=_cmd_version)

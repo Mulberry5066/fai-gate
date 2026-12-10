@@ -25,4 +25,4 @@ fai = "fai.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-fai = ["py.typed"]
+fai = ["py.typed", "webui.html"]

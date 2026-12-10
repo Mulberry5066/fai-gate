@@ -122,6 +122,18 @@ python -m unittest discover -s tests -t .
 
 报告输出到 `<工程>/fai-report/`：`gate.json`（机器读）、`GATE.md`（人读）、`GATE.html`（演示用）。
 
+### 不想敲命令：`fai serve`（本地网页界面）
+
+```bash
+python -m fai serve          # 浏览器打开 http://127.0.0.1:8765/
+```
+
+把 `.epro2` / `.net` 拖进页面，或贴一个本机路径，点一下就能看到结论、每条判据的证据，以及三份报告的下载链接；也可以直接点页面上的「示例」挑案子。
+
+![网页界面](docs/ui.png)
+
+网页不是另写一套判断：它调用的仍然是 `run_all` + `build_gate`，所以同一份工程在网页、命令行、MCP 三处的结论与证据完全一致。服务只监听 `127.0.0.1`，工程文件不出本机。
+
 给 Agent 用（MCP，stdio）：
 
 ```bash
@@ -198,11 +210,13 @@ python -m fai rules --brief  # 每条判据一行，录屏/速查用
 需求 (req.json / 后续由 LLM 从中文生成)
         │
         ▼
-  判据引擎 (fai.checks)  ── 14 条确定性判据，X/A/B/C/D 五组
+  判据引擎 (fai.checks)  ── 18 条判据，A/B/C/D/N/X 六组
         ▲                        │
         │                        ▼
 .eprj3 工程 ──► 解析层      报告 (gate.json / GATE.md / GATE.html)
  (记录流)      (fai.eprj3)   + CI 退出码 0/1/2/3
+
+三个入口同源：命令行 check/netlist · 网页 fai serve · MCP fai mcp
 ```
 
 `.eprj3` 是**文件夹**格式，源文件是 JSON 记录序列（`{"type":...}||{...}|`）。
