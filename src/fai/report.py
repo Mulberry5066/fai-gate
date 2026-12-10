@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -113,6 +114,8 @@ def build_gate(
 ) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     ordered = sorted(findings, key=lambda f: (_ORDER.get(f["status"], 9), f["code"]))
+    for f in ordered:
+        f["evidence"] = [_readable_row(r) for r in (f.get("evidence") or [])]
     v = verdict(ordered)
     return {
         "schema": SCHEMA,
@@ -129,6 +132,20 @@ def build_gate(
 
 
 # ---------------------------------------------------------------- 文本工具
+
+_HEX_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _readable(v: Any) -> Any:
+    """证据里的 32 位 v4 内部 id 截短：评审不是来读设备 uuid 的。"""
+    if isinstance(v, str) and _HEX_ID.match(v.lower()):
+        return f"{v[:8]}…"
+    return v
+
+
+def _readable_row(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: _readable(v) for k, v in row.items()}
+
 
 def _cell(v: Any) -> str:
     if v is None:
