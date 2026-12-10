@@ -25,12 +25,20 @@ GROUP = "A"
 _REFDES_RE = re.compile(r"^[A-Za-z]{1,4}\d{1,4}$")
 
 
+_GENERIC_PART_IDS = frozenset({"pid8a0e77bacb214e"})
+"""v4 内置的通用符号件（电源/地/网络标签）。实测两块真实板都出现：
+51 单片机板 35 个（带 Symbol/Global Net Name），泰山派 4M 896 个（属性未同步，全靠 partId 认）。
+它们不是 BOM 器件。"""
+
+
 def _is_power_symbol(c) -> bool:
     """电源口 / 网络标签：v4 用 ATTR 的 `Global Net Name` 标注。
 
     它们挂在原理图上，是「网名载体」不是器件，天然没有位号、没有封装，
     也不进 BOM。真实工程包里这类对象占原理图 COMPONENT 的一半以上。
     """
+    if str(getattr(c, "part_id", "") or "") in _GENERIC_PART_IDS:
+        return True
     return bool(str((c.attrs or {}).get("Global Net Name") or "").strip())
 
 
@@ -206,9 +214,16 @@ def _ref_family(c) -> str | None:
     return d[0] if d[0] in _PASSIVE_FAMILY else None
 
 
+_OPAQUE_FOOTPRINT = re.compile(r"^[0-9A-F]{8,}$")
+
+
 def _footprint_family(footprint: str | None) -> str | None:
     f = (footprint or "").strip().upper()
     if not f:
+        return None
+    if _OPAQUE_FOOTPRINT.match(f):
+        # v4 工程包里封装常常只是内部 id（如 db6739e844fb56cb），
+        # 拿首字母猜族会把它误判成 D 类，这里直接放弃判断
         return None
     head = f.split("_")[0]
     for fam in ("LED", "D", "R", "C", "L"):
@@ -245,11 +260,23 @@ def _footprint_family_mismatch(ctx: RunContext) -> Result:
 _PLACEHOLDER_VALUES = {"", "?", "??", "TBD", "TBD?", "TBC", "待定", "未知", "N/A", "NA", "NONE"}
 
 
+def _has_part_number(c) -> bool:
+    pid = str(getattr(c, "part_id", "") or "").strip()
+    return bool(pid) and pid not in _GENERIC_PART_IDS
+
+
 def _placeholder_value(ctx: RunContext) -> Result:
-    sch = [c for c in ctx.project.comps("sch") if not c.is_mechanical]
+    sch = [c for c in _bom_components(ctx.project) if c.side == "sch" and not c.is_mechanical]
     if not sch:
         return Result.unknown("工程里没有解析到原理图器件，无法检查器件值")
-    bad = [c for c in sch if (c.value or "").strip().upper() in _PLACEHOLDER_VALUES]
+    # 立创工程里器件常只带商城料号（partId 如 CL10A226MQ8NRNC.1），值由料号决定，
+    # 这种不算「没有值」——采购按料号下单，不存在「按封装猜料」。
+    bad = [
+        c
+        for c in sch
+        if (c.value or "").strip().upper() in _PLACEHOLDER_VALUES
+        and not _has_part_number(c)
+    ]
     if not bad:
         return Result.ok(f"{len(sch)} 个原理图器件都有非空器件值")
     ev, omitted = take(

@@ -131,3 +131,12 @@ class TestV4JudgementScope(unittest.TestCase):
         res = A102.fn(RunContext(project=proj))
         self.assertEqual(res.status, "WARN")
         self.assertIn("标准格式", res.detail)
+
+    def test_opaque_footprint_id_not_treated_as_family(self) -> None:
+        """封装只是内部 id 时不猜族：实测 'db6739e844fb56cb' 曾被当成 D 类封装误报 A104。"""
+        from fai.checks.a_integrity import _footprint_family
+
+        self.assertIsNone(_footprint_family("db6739e844fb56cb"))
+        self.assertIsNone(_footprint_family("c07ce5c4aedee2c3"))
+        self.assertEqual(_footprint_family("R0603"), "R")
+        self.assertIsNone(_footprint_family("SOT-23_L"))  # 只认无源件族，不猜所有封装

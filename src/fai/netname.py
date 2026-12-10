@@ -26,12 +26,20 @@ def digit_key(name: str) -> str:
 
 def core_key(name: str) -> str:
     s = name.upper()
+    # 极性（差分对）必须保留：HDMI0_EARC+ 与 HDMI0_EARC- 是两个网，绝不能合并。
+    # 实测：泰山派 4M 里差分对写作 HDMI0_EARC+ / MIPI_LED+_0（极性在名字中间），
+    # 所以按字符判断而不是只看结尾。
+    pol = ""
+    if "+" in s and not s.lstrip().startswith("+"):
+        pol = "+"
+    elif re.search(r"-(?=$|_)", s):
+        pol = "-"
     s = _SEP.sub("", s)          # 去分隔符
     s = _DIGITS.sub("", s)        # 去数字
     for w in RAIL_WORDS:
         s = s.replace(w, "")
     s = s.replace("V", "")        # 电压标记
-    return s
+    return s + pol
 
 
 def alias_key(name: str) -> tuple[str, str]:

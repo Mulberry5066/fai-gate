@@ -69,6 +69,7 @@ class Component:
     y: float | None = None
     keys: dict[str, str] = field(default_factory=dict)
     attrs: dict[str, Any] = field(default_factory=dict)
+    part_id: str | None = None     # v4 载荷里的 partId（立创商城料号或内置符号 id）
     where: str = ""
 
     @property
@@ -227,7 +228,14 @@ def _build_components(proj: Project, raw_by_file: dict[str, list[Record]]) -> No
             payload: dict[str, Any] = dict(r.payload)
             att = attrs.get(str(r.oid), {}) if r.oid else {}
             merged = {**{str(k).lower(): v for k, v in att.items()}, **payload}
-            c = Component(side=side, oid=r.oid, where=r.where(), attrs=dict(att))
+            pid = payload.get("partId")
+            c = Component(
+                side=side,
+                oid=r.oid,
+                where=r.where(),
+                attrs=dict(att),
+                part_id=str(pid) if pid else None,
+            )
             for attr_name, cands in (
                 ("designator", CAND_DESIGNATOR),
                 ("name", CAND_NAME),
@@ -324,6 +332,13 @@ def decode_path(path: Any) -> list[tuple[float, float]] | None:
             # 直接就是 mil（器件坐标与板框同一量纲，除以 10 会让所有器件跑到板外）。
             # 这里按实测取原值；量纲/原点不一致的情况交给 D303 做合理性判断。
             x, y, w, h = (float(nums[i]) for i in range(4))
+            if len(nums) >= 5:
+                rot = float(nums[4])
+                # 实测：泰⼭派 4M 的板框写成 rot=180，矩形实际向 -x 方向展开
+                # （器件坐标全部落在 [x-w, x] × [y, y+h] 内）；rot=0 时向 +x。
+                # y 方向两种 rot 都是 [y, y+h]。
+                if abs(rot % 360 - 180) < 1:
+                    return [(x - w, y), (x, y), (x, y + h), (x - w, y + h)]
             return [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
         if cmd == "CIRCLE" and len(nums) >= 3:
             cx, cy, r = nums[0], nums[1], nums[2]

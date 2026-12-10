@@ -74,10 +74,17 @@ def parse_records(text: str, file: str = "<mem>") -> list[Record]:
         while i < n and text[i] in _WS:
             i += 1
 
-        try:
-            payload, i = dec.raw_decode(text, i)
-        except json.JSONDecodeError as exc:
-            raise FormatError(f"{file}: 第 {len(out)} 条记录的载荷不是合法 JSON：{exc}") from exc
+        if i >= n or text[i] == "|":
+            # 空载荷记录：头部之后直接是 "|"（实测 RULE_SELECTOR 等记录如此），
+            # 不是损坏，按「无数据」处理。
+            payload = {}
+            if i < n:
+                i += 1
+        else:
+            try:
+                payload, i = dec.raw_decode(text, i)
+            except json.JSONDecodeError as exc:
+                raise FormatError(f"{file}: 第 {len(out)} 条记录的载荷不是合法 JSON：{exc}") from exc
 
         while i < n and text[i] in _WS:
             i += 1

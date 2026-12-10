@@ -77,6 +77,13 @@ class TestNetName(unittest.TestCase):
         self.assertNotEqual(alias_key("GND1"), alias_key("GND2"))
         self.assertEqual(digit_key("GND12"), "12")
 
+    def test_differential_pair_not_merged(self):
+        """真阴性对照：差分对 HDMI0_EARC+ / HDMI0_EARC- 是两个网，不能报同义误拆。
+        实测泰山派 4M 工程里 8 组 B201 告警全是这类差分对，属于误报。"""
+        self.assertNotEqual(alias_key("HDMI0_EARC+"), alias_key("HDMI0_EARC-"))
+        self.assertNotEqual(alias_key("MIPI_LED+_0"), alias_key("MIPI_LED-_0"))
+        self.assertEqual(alias_key("VCC_3V3"), alias_key("VCC3V3"))
+
 
 class TestModel(unittest.TestCase):
     def test_case01_counts(self):
