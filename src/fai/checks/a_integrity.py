@@ -76,12 +76,35 @@ def _missing_footprint(ctx: RunContext) -> Result:
     missing = [c for c in pool if not c.footprint]
     if not missing:
         return Result.ok(f"{len(pool)} 个{where}器件都有封装")
+    # v4 实测（泰山派官方板 1497 个 PCB 器件）：绝大多数器件带 Footprint 属性，
+    # 少数器件（如从器件库直接放的连接器）文件里不写这条属性，封装由器件库在
+    # 打开时解析「接上」——这种读不到 ≠ 真缺，只能判待复核。
+    # 反之，若整个工程一个封装文档都没有，就是封装数据压根没进工程，判不通过。
+    has_fp_docs = any(
+        r.type == "DOCHEAD" and isinstance(r.payload, dict) and r.payload.get("docType") == "FOOTPRINT"
+        for r in p.records
+    )
+    dangling = [c for c in missing if "Footprint" in (c.attrs or {})]
+    silent = [c for c in missing if c not in dangling]
     ev, omitted = take(
         [{"位号": c.designator or "（无位号）", "器件": _nice_name(c), "位置": c.where} for c in missing],
         ctx.max_evidence,
     )
+    cov_note = f"该侧封装引用覆盖率 {cov:.0%}"
+    if has_fp_docs and not dangling:
+        res = Result.unknown(
+            f"{len(silent)}/{len(pool)} 个{where}器件没有封装引用（{cov_note}；工程里有封装文档，属器件库继承）",
+            ev,
+        )
+        res.detail += (
+            "这些器件在文件里没有 Footprint 属性，但工程内存在封装文档：v4 会把从器件库放的器件按库内封装"
+            "在打开时接上，FAI 读不到就报待复核，不判死。要让它可验：在 EDA 里对该器件执行"
+            "「更新封装/替换封装」再另存一次。"
+        )
+        res.samples_omitted = omitted
+        return res
     res = Result.bad(
-        f"{len(missing)}/{len(pool)} 个{where}器件没有指定封装（该侧封装覆盖率 {cov:.0%}）",
+        f"{len(missing)}/{len(pool)} 个{where}器件没有指定封装（{cov_note}）",
         ev,
         f"补齐封装后再出生产文件：无封装器件在转板/出 Gerber 时会被静默丢弃，普通 DRC 抓不到「少了一个器件」（判定范围：{where}）",
     )

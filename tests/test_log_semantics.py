@@ -189,3 +189,33 @@ class TestV4JudgementScope(unittest.TestCase):
         self.assertIsNone(_footprint_family("c07ce5c4aedee2c3"))
         self.assertEqual(_footprint_family("R0603"), "R")
         self.assertIsNone(_footprint_family("SOT-23_L"))  # 只认无源件族，不猜所有封装
+
+    def test_footprint_inherited_from_library_is_unknown(self) -> None:
+        """真机实测：工程里带封装文档、器件却无 Footprint 属性 → 器件库继承，判待复核。
+
+        泰山派官方板 1497 个 PCB 器件里 FPC7/FPC8/U30 就是这样，EDA 界面看得到封装。
+        """
+        from fai.checks.a_integrity import A101
+        from fai.checks.base import RunContext
+        from fai.eprj3.model import Component
+
+        keep_fp = [
+            Component(side="pcb", oid="p1", designator="R1", footprint="fp_0603"),
+            Component(side="pcb", oid="p2", designator="R2", footprint=None,
+                      attrs={"Designator": "R2", "Device": "d1"}),
+        ]
+        proj = self._project(keep_fp)
+        proj.records = [type("R", (), {"type": "DOCHEAD", "payload": {"docType": "FOOTPRINT"}})()]
+        res = A101.fn(RunContext(project=proj))
+        self.assertEqual(res.status, "UNKNOWN")
+        self.assertIn("器件库继承", res.detail)
+
+    def test_footprint_never_in_package_still_blocks(self) -> None:
+        """工程里连一份封装文档都没有 → 封装数据没进工程，维持不通过。"""
+        from fai.checks.a_integrity import A101
+        from fai.checks.base import RunContext
+        from fai.eprj3.model import Component
+
+        proj = self._project([Component(side="pcb", oid="p1", designator="U1")])
+        res = A101.fn(RunContext(project=proj))
+        self.assertEqual(res.status, "FAIL")
