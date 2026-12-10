@@ -7,7 +7,18 @@
 
 `#嘉立创EDA AI生态热身赛` · 工具生态赛道
 
+## 30 秒上手（不用 clone）
+
+```bash
+pip install "fai @ git+https://github.com/Mulberry5066/fai-gate.git"
+fai demo              # 两套内置夹具：干净工程 PASS、缺陷工程 BLOCK，各留一份 GATE.html
+fai serve             # 网页版：把 .epro2 拖进去，出结论 + 证据，报告一键下载
+```
+
+零第三方依赖，只要 Python 3.10+；不想装也可以 `PYTHONPATH=src python -m fai demo` 直接跑源码。
+
 ---
+
 
 ## 1. 它解决什么问题
 
