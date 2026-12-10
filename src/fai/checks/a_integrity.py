@@ -157,8 +157,11 @@ def _cross_side(ctx: RunContext) -> Result:
         ev.append({"位号": d, "情况": "只在原理图，PCB 上没有"})
     for d in only_pcb[: ctx.max_evidence]:
         ev.append({"位号": d, "情况": "只在 PCB，原理图上没有"})
+    # 单侧缺失（原理图侧一个都不多）是「改版只动了 PCB」的典型特征：
+    # 双向漂移说明两侧各改各的，单侧漂移更像 PCB 上直接加了件。
+    one_way = "" if only_sch else "；原理图里没有多出的位号，不是双向漂移，更像改版只动了 PCB、或保存的工程包不完整"
     res = Result.bad(
-        f"两侧位号不一致：{len(only_sch)} 个只在原理图，{len(only_pcb)} 个只在 PCB",
+        f"两侧位号不一致：{len(only_sch)} 个只在原理图，{len(only_pcb)} 个只在 PCB{one_way}",
         ev[: ctx.max_evidence],
         "原理图是「应该画什么」，PCB 是「实际画了什么」；两者不一致说明改版漏同步",
     )
