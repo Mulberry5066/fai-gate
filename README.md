@@ -12,7 +12,7 @@
 ```bash
 pip install "fai @ git+https://github.com/Mulberry5066/fai-gate.git"
 fai demo              # 两套内置夹具：干净工程 PASS、缺陷工程 BLOCK，各留一份 GATE.html
-echo "想直接看报告：fai demo --open"
+fai demo --open       # 同上，跑完顺手用浏览器打开报告
 fai serve             # 网页版：把 .epro2 拖进去，出结论 + 证据，报告一键下载
 ```
 
