@@ -40,7 +40,7 @@ _DEMO = {
     "broken": _REPO / "cases" / "03_broken_batch",
 }
 
-_RUNS: dict[str, Path] = {}
+_RUNS: dict[str, dict[str, Any]] = {}
 _LOCK = threading.Lock()
 
 
@@ -154,11 +154,27 @@ class _Handler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/runs":
+            with _LOCK:
+                runs = [dict(v["meta"]) for v in _RUNS.values()]
+            runs.sort(key=lambda r: r.get("at", ""), reverse=True)
+            self._send_json(HTTPStatus.OK, {"runs": runs[:30]})
+            return
+        if path.startswith("/api/run/"):
+            token = path.rsplit("/", 1)[-1]
+            with _LOCK:
+                run = _RUNS.get(token)
+            if run is None:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "记录不存在"})
+                return
+            self._send_json(HTTPStatus.OK, run["gate"])
+            return
         if path.startswith("/r/"):
             parts = path.split("/")  # ['', 'r', token, 'GATE.md']
             if len(parts) == 4:
                 token, name = parts[2], parts[3]
-                out = _RUNS.get(token)
+                run = _RUNS.get(token)
+                out = run["out"] if run else None
                 if out is not None and name in ("GATE.md", "GATE.html", "gate.json"):
                     target = out / name
                     if target.exists():
@@ -249,11 +265,21 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         out_dir = Path(gate.pop("_out_dir", ""))
+        gate["trace"] = rpt.traceability_rows(gate)
         token = uuid.uuid4().hex
+        meta = {
+            "token": token,
+            "file": str(target.name if target.is_file() else target.name),
+            "at": gate.get("generated_at", ""),
+            "verdict": gate["verdict"],
+            "verdict_zh": gate["verdict_zh"],
+            "tally": gate["tally"],
+            "strict": bool(gate.get("strict")),
+        }
         with _LOCK:
-            _RUNS[token] = out_dir
-            if len(_RUNS) > 50:  # 只留最近 50 次
-                for k in list(_RUNS)[: len(_RUNS) - 50]:
+            _RUNS[token] = {"out": out_dir, "gate": gate, "meta": meta}
+            if len(_RUNS) > 30:  # 只留最近 30 次
+                for k in list(_RUNS)[: len(_RUNS) - 30]:
                     _RUNS.pop(k, None)
         gate["report"] = {
             "token": token,
@@ -262,6 +288,7 @@ class _Handler(BaseHTTPRequestHandler):
             "json": f"/r/{token}/gate.json",
         }
         gate["project"]["root"] = str(target)
+        gate["run"] = meta
         self._send_json(HTTPStatus.OK, gate)
 
 

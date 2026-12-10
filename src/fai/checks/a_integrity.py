@@ -23,6 +23,15 @@ GROUP = "A"
 
 
 _REFDES_RE = re.compile(r"^[A-Za-z]{1,4}\d{1,4}$")
+_HEX_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _nice_name(c) -> str:
+    """器件名：v4 常把器件名写成 32 位 device uuid，评审看这种东西没有意义。"""
+    n = (c.name or "").strip()
+    if not n or _HEX_ID_RE.match(n.lower()):
+        return "（未填型号）"
+    return n
 
 
 _GENERIC_PART_IDS = frozenset({"pid8a0e77bacb214e"})
@@ -68,7 +77,7 @@ def _missing_footprint(ctx: RunContext) -> Result:
     if not missing:
         return Result.ok(f"{len(pool)} 个{where}器件都有封装")
     ev, omitted = take(
-        [{"位号": c.designator or "（无位号）", "器件": c.name or "?", "位置": c.where} for c in missing],
+        [{"位号": c.designator or "（无位号）", "器件": _nice_name(c), "位置": c.where} for c in missing],
         ctx.max_evidence,
     )
     res = Result.bad(
@@ -94,7 +103,7 @@ def _designator(ctx: RunContext) -> Result:
         for c in side_comps:
             d = (c.designator or "").strip()
             if not d:
-                problems.append({"板侧": label, "问题": "位号缺失", "位置": c.where, "器件": c.name or "?"})
+                problems.append({"板侧": label, "问题": "位号缺失", "位置": c.where, "器件": _nice_name(c)})
             elif not _REFDES_RE.match(d):
                 warns.append(
                     {
@@ -283,7 +292,7 @@ def _placeholder_value(ctx: RunContext) -> Result:
     if not bad:
         return Result.ok(f"{len(sch)} 个原理图器件都有非空器件值")
     ev, omitted = take(
-        [{"位号": c.designator or "（无位号）", "器件": c.name or "?", "值": c.value or "", "位置": c.where} for c in bad],
+        [{"位号": c.designator or "（无位号）", "器件": _nice_name(c), "值": c.value or "", "位置": c.where} for c in bad],
         ctx.max_evidence,
     )
     res = Result.warn(

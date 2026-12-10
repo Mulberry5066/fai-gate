@@ -63,7 +63,8 @@ class WebTests(unittest.TestCase):
         self.assertIn("text/html", ctype)
         text = body.decode("utf-8")
         self.assertIn("FAI 过闸", text)
-        self.assertIn("拖到这里", text)
+        self.assertIn("拖 .epro2", text)
+        self.assertIn("导出汇报长图", text)
 
     def test_meta_lists_rules_and_demo(self) -> None:
         status, body, _ = self.get("/api/meta")
@@ -128,6 +129,34 @@ class WebTests(unittest.TestCase):
     def test_report_token_is_scoped(self) -> None:
         status, _, _ = self.get("/r/deadbeefdeadbeef/GATE.md")
         self.assertEqual(status, 404)
+
+    def test_runs_list_and_replay(self) -> None:
+        status, gate = self.post_json("/api/demo", {"case": "clean"})
+        self.assertEqual(status, 200)
+        run = gate.get("run") or {}
+        token = run.get("token")
+        self.assertTrue(token)
+
+        status, body, _ = self.get("/api/runs")
+        self.assertEqual(status, 200)
+        runs = json.loads(body)["runs"]
+        self.assertTrue(any(r["token"] == token for r in runs))
+        mine = next(r for r in runs if r["token"] == token)
+        self.assertEqual(mine["file"], "01_clean_555")  # 只显示名字，不糊一长串路径
+        self.assertEqual(mine["verdict"], gate["verdict"])
+
+        # 点历史记录能原样拿回同一次结果（不重跑）
+        status, body, _ = self.get(f"/api/run/{token}")
+        self.assertEqual(status, 200)
+        replay = json.loads(body)
+        self.assertEqual(replay["verdict"], gate["verdict"])
+        self.assertEqual(len(replay["findings"]), len(gate["findings"]))
+        self.assertEqual(replay["run"]["token"], token)
+
+    def test_unknown_run_token_is_404(self) -> None:
+        status, body, _ = self.get("/api/run/not-a-real-token")
+        self.assertEqual(status, 404)
+        self.assertIn("error", json.loads(body))
 
 
 if __name__ == "__main__":
