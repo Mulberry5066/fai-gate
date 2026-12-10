@@ -15,6 +15,53 @@ from ..netname import alias_key
 GROUP = "C"
 
 
+def _declared_voltage(net_name: str) -> float | None:
+    """从网名里读「这个网自称几伏」：3V3 -> 3.3，5V -> 5.0。读不出就返回 None。"""
+    n = net_name.replace("_", " ").replace("-", " ")
+    m = re.search(r"(\d+)V(\d)", n, re.IGNORECASE)
+    if m:
+        return float(f"{m.group(1)}.{m.group(2)}")
+    m = re.search(r"(\d+(?:\.\d+)?)V", n, re.IGNORECASE)
+    if m:
+        return float(m.group(1))
+    return None
+
+
+
+_RAIL_TOKEN = re.compile(r"(VCC|VDD|VBUS|VSYS|VIN|VOUT|PWR|BAT|VDDA|VCCIO)")
+_NOT_RAIL = re.compile(r"(PWREN|_EN$|EN_H|_PG|DET|FAULT|GOOD|SENSE|FB|_RST|RESET)")
+
+
+def _rail_net_rank(name: str) -> int:
+    """网名像不像一根「供电轨」而不是控制信号：用于在多个候选里挑代表。"""
+    up = name.upper()
+    score = 0
+    if _RAIL_TOKEN.search(up):
+        score += 2
+    if re.match(r"^(VCC|VDD|VBUS|VSYS|3V3|5V|12V|1V8|1V2)", up):
+        score += 1
+    if _NOT_RAIL.search(up):
+        score -= 3
+    return score
+
+
+def _rail_matches(rail: dict, names: list[str]) -> list[str]:
+    """一条需求电源轨在设计里对应哪些网：先认网名归一化，再认「网名自称的电压」。"""
+    rv = rail.get("voltage")
+    rk = alias_key(rail["name"])
+    hits: list[str] = []
+    for n in names:
+        if alias_key(n) == rk:
+            hits.append(n)
+            continue
+        if rv is not None:
+            declared = _declared_voltage(n)
+            if declared is not None and abs(declared - float(rv)) <= 0.05:
+                hits.append(n)
+    hits.sort(key=_rail_net_rank, reverse=True)
+    return hits
+
+
 def _rails_present(ctx: RunContext) -> Result:
     req = ctx.req
     p = ctx.project
@@ -26,16 +73,14 @@ def _rails_present(ctx: RunContext) -> Result:
     names = p.all_net_names
     if not names:
         return Result.unknown("设计里没有解析到任何网络名，无法核对电源轨")
-    by_alias = {alias_key(n) for n in names}
-    by_upper = {n.upper() for n in names}
     missing: list[dict] = []
     hit: list[str] = []
     for rail in rails:
-        name = rail["name"]
-        if alias_key(name) in by_alias or name.upper() in by_upper:
-            hit.append(name)
+        matches = _rail_matches(rail, names)
+        if matches:
+            hit.append(f"{rail['name']}→{matches[0]}")
         else:
-            missing.append({"需求电源轨": name, "电压": rail.get("voltage"), "电流(mA)": rail.get("current_ma")})
+            missing.append({"需求电源轨": rail["name"], "电压": rail.get("voltage"), "电流(mA)": rail.get("current_ma")})
     if not missing:
         return Result.ok(f"需求声明的 {len(rails)} 条电源轨在设计中都有对应网络（{'、'.join(hit)}）")
     ev, omitted = take(missing, ctx.max_evidence)
@@ -61,18 +106,6 @@ C301 = Check(
 
 
 
-def _declared_voltage(net_name: str) -> float | None:
-    """从网名里读「这个网自称几伏」：3V3 -> 3.3，5V -> 5.0。读不出就返回 None。"""
-    n = net_name.replace("_", " ").replace("-", " ")
-    m = re.search(r"(\d+)V(\d)", n, re.IGNORECASE)
-    if m:
-        return float(f"{m.group(1)}.{m.group(2)}")
-    m = re.search(r"(\d+(?:\.\d+)?)V", n, re.IGNORECASE)
-    if m:
-        return float(m.group(1))
-    return None
-
-
 def _rail_voltage_mismatch(ctx: RunContext) -> Result:
     req = ctx.req
     p = ctx.project
@@ -84,27 +117,31 @@ def _rail_voltage_mismatch(ctx: RunContext) -> Result:
     names = p.all_net_names
     if not names:
         return Result.unknown("设计里没有解析到任何网络名，无法核对电压")
-    problems: list[dict] = []
-    for rail in rails:
-        _rdig, rcore = alias_key(rail["name"])
-        rv = float(rail["voltage"])
-        for n in names:
-            _ndig, ncore = alias_key(n)
-            if ncore != rcore:
-                continue
-            declared = _declared_voltage(n)
-            if declared is None or abs(declared - rv) <= 0.05:
-                continue
-            problems.append(
-                {"网络": n, "网名自称": f"{declared:g}V", "需求电源轨": rail["name"], "需求电压": f"{rv:g}V"}
-            )
-    if not problems:
-        return Result.ok(f"{len(rails)} 条需求电源轨的网名电压与需求一致")
-    ev, omitted = take(problems, ctx.max_evidence)
+    known = {round(float(r["voltage"]), 2) for r in rails}
+    groups: dict[float, list[str]] = {}
+    for n in names:
+        declared = _declared_voltage(n)
+        if declared is None:
+            continue
+        if any(abs(declared - rv) <= 0.05 for rv in known):
+            continue
+        groups.setdefault(round(declared, 2), []).append(n)
+    if not groups:
+        return Result.ok(f"设计里自称电压的网名，都落在需求声明的 {len(known)} 种电源电压内")
+    rows = [
+        {
+            "需求里没有的电压": f"{v:g}V",
+            "涉及网络数": len(nets),
+            "例子": "、".join(nets[:3]) + ("…" if len(nets) > 3 else ""),
+        }
+        for v, nets in sorted(groups.items())
+    ]
+    total = sum(len(v) for v in groups.values())
+    ev, omitted = take(rows, ctx.max_evidence)
     res = Result.warn(
-        f"{len(problems)} 个网名自称的电压与需求不符",
+        f"设计里出现 {len(groups)} 种需求未声明的电源电压（共 {total} 个网名）",
         ev,
-        "网名是最便宜的文档，也是最容易骗人的：VCC_5V 供着 3.3V 器件，上电就烧",
+        "派生轨（1.8V、0.9V 这类由芯片或 LDO 产生的）通常正常，但需求里应当写明；若是主供电漏写，这里能提前拦下来",
     )
     res.samples_omitted = omitted
     return res

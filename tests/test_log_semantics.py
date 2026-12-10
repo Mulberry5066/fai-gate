@@ -219,3 +219,32 @@ class TestV4JudgementScope(unittest.TestCase):
         proj = self._project([Component(side="pcb", oid="p1", designator="U1")])
         res = A101.fn(RunContext(project=proj))
         self.assertEqual(res.status, "FAIL")
+
+    def test_multi_unit_symbol_shares_designator(self) -> None:
+        """多单元符号（同 Unique ID）共用位号是合法的；复制件（不同 Unique ID）才算重复。
+
+        泰山派 RK3588 在原理图里拆成 26 个单元，Unique ID 全是 UNIQUEU139。
+        """
+        from fai.checks.a_integrity import A102
+        from fai.checks.base import RunContext
+        from fai.eprj3.model import Component
+
+        units = [
+            Component(side="sch", oid=f"u{i}", designator="U139",
+                      attrs={"Designator": "U139", "Unique ID": "UNIQUEU139"})
+            for i in range(3)
+        ]
+        res = A102.fn(RunContext(project=self._project(units)))
+        self.assertEqual(res.status, "PASS")
+
+    def test_copied_symbol_with_new_unique_id_blocks(self) -> None:
+        from fai.checks.a_integrity import A102
+        from fai.checks.base import RunContext
+        from fai.eprj3.model import Component
+
+        comps = [
+            Component(side="sch", oid="a", designator="R1", attrs={"Unique ID": "UNIQUEA"}),
+            Component(side="sch", oid="b", designator="R1", attrs={"Unique ID": "UNIQUEB"}),
+        ]
+        res = A102.fn(RunContext(project=self._project(comps)))
+        self.assertEqual(res.status, "FAIL")

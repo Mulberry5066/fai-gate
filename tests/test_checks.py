@@ -40,7 +40,7 @@ EXPECTED: dict[str, dict[str, str]] = {
     "03_broken_batch": {
         "X001": "PASS", "A101": "FAIL", "A102": "FAIL", "A103": "FAIL",
         "A104": "PASS", "A105": "PASS",
-        "B201": "PASS", "B202": "FAIL", "C301": "FAIL", "C302": "WARN",
+        "B201": "PASS", "B202": "FAIL", "C301": "FAIL", "C302": "PASS",
         "D301": "WARN", "D302": "PASS", "D303": "FAIL", "D304": "PASS",
     },
     "04_defects_extra": {

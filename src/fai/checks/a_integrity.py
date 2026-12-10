@@ -137,9 +137,23 @@ def _designator(ctx: RunContext) -> Result:
                     }
                 )
         valid = [c.designator.strip() for c in side_comps if c.designator and _REFDES_RE.match(c.designator.strip())]
-        dup = {d: n for d, n in Counter(valid).items() if n > 1}
-        for d, n in sorted(dup.items()):
-            problems.append({"板侧": label, "问题": f"位号重复 ×{n}", "位号": d, "位置": "同侧多处"})
+        # 同名位号要先分辨「多单元符号」和「复制件」：v4 给同一颗物理器件切出的
+        # 多个符号单元共用同一个 Unique ID（泰山派 RK3588 拆成 26 个单元，Unique ID
+        # 都是 UNIQUEU139）；复制出来的错件 Unique ID 各不相同。2026-12-10 实测：
+        # 不看 Unique ID 会把官方板判成「位号重复 26 次」。
+        by_des: dict[str, list] = {}
+        for c in side_comps:
+            d = (c.designator or "").strip()
+            if d and _REFDES_RE.match(d):
+                by_des.setdefault(d, []).append(c)
+        for d, group in sorted(by_des.items()):
+            if len(group) < 2:
+                continue
+            uids = {(c.attrs or {}).get("Unique ID") or "" for c in group}
+            unit_ids = {u for u in uids if u}
+            if len(unit_ids) <= 1 and unit_ids:
+                continue  # 多单元符号：同一 Unique ID 的多件，合法
+            problems.append({"板侧": label, "问题": f"位号重复 ×{len(group)}", "位号": d, "位置": "同侧多处"})
     if problems:
         rows = problems + warns
         ev, omitted = take(rows, ctx.max_evidence)
