@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
@@ -19,10 +20,13 @@ except Exception:
 PY = sys.executable
 NO_PAUSE = "--no-pause" in sys.argv
 
+# 没装成包也能跑：把仓库里的 src 放到子进程的 sys.path 前面（录屏/评审复现时少一步 pip install）
+ENV = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONIOENCODING": "utf-8"}
+
 # (标题, 旁白提示, 命令)
 STEPS: list[tuple[str, str, list[str]]] = [
     ("1/6 这套判据凭什么信", "18 条判据，每条都有出处，还有一句「为什么 DRC 抓不到」",
-     ["-m", "fai", "rules", "--md"]),
+     ["-m", "fai", "rules", "--brief"]),
     ("2/6 干净板子：放行", "555 定时器小板，14 条判据全过，退出码 0",
      ["-m", "fai", "check", "cases/01_clean_555", "--req", "cases/01_clean_555/req.json"]),
     ("3/6 埋了 7 类缺陷：拦下", "缺封装、位号重复、网名重复、少电源轨、板框外、无安装孔…一条条点名，带证据",
@@ -55,11 +59,11 @@ def main() -> int:
         print("=" * 72)
         if cmd[-1] == "mcp":
             print("  输入：initialize + tools/list（真实的 MCP 握手）")
-            proc = subprocess.run([PY, *cmd], cwd=ROOT, input=MCP_INPUT,
+            proc = subprocess.run([PY, *cmd], cwd=ROOT, input=MCP_INPUT, env=ENV,
                                   text=True, encoding="utf-8")
         else:
             print(f"  $ python {' '.join(cmd)}")
-            proc = subprocess.run([PY, *cmd], cwd=ROOT)
+            proc = subprocess.run([PY, *cmd], cwd=ROOT, env=ENV)
             print(f"  退出码：{proc.returncode}")
         pause()
     print("\n演示结束。报告在 cases/*/fai-report/GATE.md")

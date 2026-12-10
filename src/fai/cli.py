@@ -199,7 +199,11 @@ def _cmd_rules(args: argparse.Namespace) -> int:
                 f"| {c.code} | {c.title} | {c.group} | {c.severity} | {c.judge} | {c.source} | {c.why_not_drc} |"
             )
         return EXIT_PASS
+    brief = getattr(args, "brief", False)
     for c in CHECKS:
+        if brief:
+            print(f"{c.code}  {c.title}  [{c.group}/{c.severity}]  {c.judge}")
+            continue
         print(f"{c.code}  {c.title}  [{c.group}/{c.severity}]")
         print(f"    判据：{c.judge}")
         print(f"    依据：{c.source}")
@@ -319,6 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pr = sub.add_parser("rules", help="列出所有判据与依据")
     pr.add_argument("--md", action="store_true", help="输出 markdown 表格")
+    pr.add_argument("--brief", action="store_true", help="每条判据一行（录屏、速查用）")
     pr.set_defaults(fn=_cmd_rules)
 
     pt = sub.add_parser("types", help="打印记录类型统计（适配真实工程用）")

@@ -174,6 +174,7 @@ python -m fai mcp        # 三个工具：check / rules / report
 ```bash
 python -m fai rules        # 终端可读
 python -m fai rules --md   # markdown 表格，可直接贴进评审文档
+python -m fai rules --brief  # 每条判据一行，录屏/速查用
 ```
 
 判据规格（含误报风险与数据依赖）见 [`docs/判据规格.md`](docs/判据规格.md)。
