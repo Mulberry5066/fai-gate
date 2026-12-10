@@ -163,6 +163,14 @@ jobs:
           echo "$out" | grep -q '"name": "check"'
           echo "MCP 三个工具可用"
 
+      - name: fai demo（一条命令的零依赖路径）
+        shell: bash
+        run: |
+          python -m fai demo --out /tmp/fai-demo | tail -6
+          grep -q '"verdict": "PASS"' /tmp/fai-demo/clean/fai-report/gate.json
+          grep -q '"verdict": "BLOCK"' /tmp/fai-demo/broken/fai-report/gate.json
+          echo "demo 两种结论都符合预期"
+
       - name: 生成三份报告
         shell: bash
         run: |
