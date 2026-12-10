@@ -12,6 +12,7 @@
 ```bash
 pip install "fai @ git+https://github.com/Mulberry5066/fai-gate.git"
 fai demo              # 两套内置夹具：干净工程 PASS、缺陷工程 BLOCK，各留一份 GATE.html
+echo "想直接看报告：fai demo --open"
 fai serve             # 网页版：把 .epro2 拖进去，出结论 + 证据，报告一键下载
 ```
 
@@ -93,6 +94,7 @@ fai --version
 
 ```bash
 fai demo            # 两套内置夹具，约 1 秒
+fai demo --open     # 跑完顺手用浏览器打开「缺陷合集」的报告
 
 # 或者跑自己的工程（下面用仓库里的用例演示）
 # 干净工程 —— 应该通过

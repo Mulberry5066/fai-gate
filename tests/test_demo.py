@@ -28,6 +28,15 @@ class DemoTest(unittest.TestCase):
                 self.assertTrue(gate.exists(), f"{folder} 没有出报告")
                 self.assertIn(f'"verdict": "{verdict}"', gate.read_text(encoding="utf-8"))
 
+    def test_demo_open_flag_does_not_break_exit_code(self):
+        """--open 只是顺手开浏览器，开不开得成不影响「结论对不对」。"""
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch("webbrowser.open", return_value=False):
+                code = cli_main(["demo", "--out", str(Path(tmp) / "d"), "--open"])
+            self.assertEqual(code, 0)
+
     def test_demo_assets_are_inside_package(self):
         """夹具必须跟着包走（`fai/demo/`），不能只放在仓库的 cases/ 里。"""
         import fai

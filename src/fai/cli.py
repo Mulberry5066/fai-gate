@@ -117,11 +117,23 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
     out_dir = Path(args.out) if args.out else proj.root / "fai-report"
     _emit_gate(gate, out_dir, args.quiet, args.verbose)
+    if getattr(args, "open", False):
+        _open_report(out_dir / "GATE.html")
 
     if args.json:
         print(rpt.dump_json(gate))
 
     return _VERDICT_EXIT.get(gate["verdict"], EXIT_ERROR)
+
+
+def _open_report(page: Path) -> None:
+    """跑完顺手把报告用默认浏览器打开（--open；打不开就算了，不影响退出码）。"""
+    try:
+        import webbrowser
+
+        webbrowser.open(page.resolve().as_uri())
+    except Exception:  # noqa: BLE001 - 打不开浏览器不是判定失败
+        pass
 
 
 def _emit_gate(gate: dict[str, Any], out_dir: Path, quiet: bool, verbose: bool) -> None:
@@ -187,6 +199,8 @@ def _cmd_netlist(args: argparse.Namespace) -> int:
 
     out_dir = Path(args.out) if args.out else Path(nl.path.parent) / "fai-report"
     _emit_gate(gate, out_dir, args.quiet, args.verbose)
+    if getattr(args, "open", False):
+        _open_report(out_dir / "GATE.html")
     if args.json:
         print(rpt.dump_json(gate))
     return _VERDICT_EXIT.get(gate["verdict"], EXIT_ERROR)
@@ -362,6 +376,9 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     print()
     if ok:
         print("两种结论都符合预期：干净工程放行、缺陷工程被拦。")
+        if getattr(args, "open", False):
+            blocked = next((r for r in rows if r[1] == "BLOCK"), rows[-1])
+            _open_report(blocked[3] / "GATE.html")
         print("下一步：`fai serve` 打开网页版，或 `fai check <你的工程> --req-text \"3.3V 供电，带 I2C\"` 跑自己的板子。")
         return EXIT_PASS
     print("[fai] demo 结论与预期不符 —— 这本身是个 bug，请把输出贴到 issue。", file=sys.stderr)
@@ -396,6 +413,7 @@ def build_parser() -> argparse.ArgumentParser:
     pc.add_argument("--json", action="store_true", help="额外把 gate.json 打到 stdout")
     pc.add_argument("--verbose", "-v", action="store_true", help="连通过的判据也打印")
     pc.add_argument("--quiet", "-q", action="store_true", help="只写报告，不打印")
+    pc.add_argument("--open", action="store_true", help="跑完用浏览器打开 GATE.html")
     pc.set_defaults(fn=_cmd_check)
 
     pr = sub.add_parser("rules", help="列出所有判据与依据")
@@ -418,6 +436,7 @@ def build_parser() -> argparse.ArgumentParser:
     pn.add_argument("--json", action="store_true", help="把 gate.json 打到 stdout")
     pn.add_argument("--quiet", action="store_true", help="不打印终端结论")
     pn.add_argument("--verbose", action="store_true", help="连同通过的判据一起列出")
+    pn.add_argument("--open", action="store_true", help="跑完用浏览器打开 GATE.html")
     pn.set_defaults(fn=_cmd_netlist)
 
     pq = sub.add_parser("req", help="把一句中文需求拆成 req.json（只翻译，不判决）")
@@ -430,6 +449,7 @@ def build_parser() -> argparse.ArgumentParser:
     pd = sub.add_parser("demo", help="一条命令跑两套内置夹具（干净通过 / 缺陷被拦）")
     pd.add_argument("--out", default="fai-demo", help="输出目录（默认 ./fai-demo）")
     pd.add_argument("--strict", action="store_true", help="把启发式告警按不通过处理")
+    pd.add_argument("--open", action="store_true", help="跑完用浏览器打开「缺陷合集」的报告")
     pd.set_defaults(fn=_cmd_demo)
 
     pm = sub.add_parser("mcp", help="以 MCP stdio 服务运行（给 Agent 调 check/rules/report）")
