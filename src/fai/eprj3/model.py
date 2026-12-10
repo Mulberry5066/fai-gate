@@ -204,9 +204,25 @@ def _side_of(record: Record, file: str) -> str:
     return "other"
 
 
-def _resolve_attrs(records: list[Record]) -> dict[str, dict[str, Any]]:
-    """ATTR 记录按父对象归并。真实字段名未知，故同时支持 parent/parentId/owner/objectId。"""
-    out: dict[str, dict[str, Any]] = defaultdict(dict)
+def _resolve_attrs(
+    records: list[Record],
+) -> tuple[dict[int, int | None], dict[tuple[int | None, str], dict[str, Any]], dict[str, dict[str, Any]]]:
+    """ATTR 记录按 (文档, 父对象) 归并。
+
+    真实工程里 **不同文档会复用同一批短 id**（例如原理图#54 与 PCB#54 都是 `e54`），
+    只按 `parentId` 归并会让后出现的文档覆盖先出现的文档，位号/封装整体错位。
+    因此按每条记录所属文档（最近一个 DOCHEAD 的下标）分域归并；
+    父 id 在全文件内只出现在一个文档时，再提供一份全局回退，兼容单文档夹具。
+    """
+    scope_of: dict[int, int | None] = {}
+    cur: int | None = None
+    for r in records:
+        if r.type == "DOCHEAD":
+            cur = r.index
+        scope_of[r.index] = r.doc if r.doc is not None else cur
+
+    scoped: dict[tuple[int | None, str], dict[str, Any]] = defaultdict(dict)
+    scopes_of: dict[str, set[int | None]] = defaultdict(set)
     for r in records:
         if r.type != "ATTR":
             continue
@@ -214,19 +230,29 @@ def _resolve_attrs(records: list[Record]) -> dict[str, dict[str, Any]]:
         key, _ = _pick(r.payload, ("key", "name", "attrkey", "k"))
         val, _ = _pick(r.payload, ("value", "val", "v", "text"))
         if pid and key:
-            out[str(pid)][str(key)] = val
-    return out
+            sc = scope_of.get(r.index)
+            scoped[(sc, str(pid))][str(key)] = val
+            scopes_of[str(pid)].add(sc)
+
+    unique: dict[str, dict[str, Any]] = {
+        pid: scoped[(next(iter(scs)), pid)] for pid, scs in scopes_of.items() if len(scs) == 1
+    }
+    return scope_of, scoped, unique
+
+
 
 
 def _build_components(proj: Project, raw_by_file: dict[str, list[Record]]) -> None:
     for fname, records in raw_by_file.items():
-        attrs = _resolve_attrs(records)
+        scope_of, scoped, unique = _resolve_attrs(records)
         for r in records:
             if r.type != "COMPONENT":
                 continue
             side = _side_of(r, fname)
             payload: dict[str, Any] = dict(r.payload)
-            att = attrs.get(str(r.oid), {}) if r.oid else {}
+            att: dict[str, Any] = {}
+            if r.oid:
+                att = scoped.get((scope_of.get(r.index), str(r.oid)), {}) or unique.get(str(r.oid), {})
             merged = {**{str(k).lower(): v for k, v in att.items()}, **payload}
             pid = payload.get("partId")
             c = Component(

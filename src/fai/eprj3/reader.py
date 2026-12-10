@@ -36,6 +36,7 @@ class Record:
     ticket: int | None = None
     oid: str | None = None
     doc_type: str | None = None
+    doc: int | None = None          # 所属文档：最近一个 DOCHEAD 的下标（同 id 在不同文档里是不同对象）
     extra: dict[str, Any] = field(default_factory=dict)  # 头部里除 type/ticket/id 之外的字段
 
     def where(self) -> str:
@@ -51,6 +52,7 @@ def parse_records(text: str, file: str = "<mem>") -> list[Record]:
     out: list[Record] = []
     i, n = 0, len(text)
     current_doc: str | None = None
+    current_doc_index: int | None = None
 
     while True:
         while i < n and text[i] in _WS:
@@ -99,6 +101,7 @@ def parse_records(text: str, file: str = "<mem>") -> list[Record]:
         rtype = str(header.get("type", "")).strip()
         if rtype == "DOCHEAD":
             current_doc = payload.get("docType") or payload.get("doc_type")
+            current_doc_index = len(out)
         extra = {k: v for k, v in header.items() if k not in ("type", "ticket", "id")}
         out.append(
             Record(
@@ -109,6 +112,7 @@ def parse_records(text: str, file: str = "<mem>") -> list[Record]:
                 ticket=header.get("ticket"),
                 oid=header.get("id"),
                 doc_type=current_doc,
+                doc=current_doc_index,
                 extra=extra,
             )
         )
@@ -141,7 +145,7 @@ def compact(records: list[Record]) -> tuple[list[Record], int, int]:
     （真实工程包里这类旧记录很多）。返回 (收敛后的记录, 删除丢弃数, 旧版本丢弃数)。
     """
     dropped_deleted = 0
-    latest: dict[tuple[str, str, str], Record] = {}
+    latest: dict[tuple[str, int | None, str, str], Record] = {}
     passthrough: list[Record] = []
     for r in records:
         if _is_deleted(r):
@@ -150,7 +154,9 @@ def compact(records: list[Record]) -> tuple[list[Record], int, int]:
         if r.oid is None:
             passthrough.append(r)
             continue
-        key = (r.file, r.type, str(r.oid))
+        # 文档必须进 key：立创 v4 的 id 是**文档内**短 id（e54、e520 在多份文档里重复），
+        # 只按 (file, type, id) 收敛会把 PCB 的同 id 记录当成原理图记录的新版本而丢掉。
+        key = (r.file, r.doc, r.type, str(r.oid))
         prev = latest.get(key)
         if prev is None or (r.ticket or -1) > (prev.ticket or -1):
             latest[key] = r
@@ -160,7 +166,7 @@ def compact(records: list[Record]) -> tuple[list[Record], int, int]:
     for r in records:
         if _is_deleted(r) or r.oid is None:
             continue
-        if latest[(r.file, r.type, str(r.oid))] is r:
+        if latest[(r.file, r.doc, r.type, str(r.oid))] is r:
             merged.append(r)
         else:
             dropped_old += 1

@@ -38,6 +38,55 @@ class CompactTest(unittest.TestCase):
         self.assertIn(("ATTR", "a1"), kept)
 
 
+class DocScopeTest(unittest.TestCase):
+    """v4 的 id 是**文档内**短 id（e54 在 FOOTPRINT/SYMBOL/PCB 里都重复出现）。
+
+    只按 (file, type, id) 收敛会把后一份文档的同 id 记录当成前一份的新版本丢掉；
+    ATTR 又靠 parentId 指回 id，一旦丢记录，器件就在原理图里"消失"。
+    """
+
+    @staticmethod
+    def _doc(kind: str, ticket: int, uuid: str) -> str:
+        return '{"type":"DOCHEAD","ticket":%d}||{"docType":"%s","uuid":"%s"}|\n' % (
+            ticket, kind, uuid)
+
+    @staticmethod
+    def _comp(ticket: int, oid: str, designator: str) -> str:
+        return '{"type":"COMPONENT","ticket":%d,"id":"%s"}||{"designator":"%s"}|\n' % (
+            ticket, oid, designator)
+
+    def _two_docs(self) -> str:
+        return "".join([
+            self._doc("SCH_PAGE", 1, "s1"),
+            self._comp(3, "e54", "U6"),
+            '{"type":"ATTR","ticket":4,"id":"a1"}||{"key":"Designator","value":"U6","parentId":"e54"}|\n',
+            self._doc("PCB", 5, "p1"),
+            self._comp(6, "e54", "U6"),
+        ])
+
+    def test_same_id_in_two_documents_survives_compaction(self):
+        records, _, old = compact(parse_records(self._two_docs(), "unit.epru"))
+        comps = [r for r in records if r.type == "COMPONENT"]
+        self.assertEqual(len(comps), 2, "两份文档里的同 id 器件必须都保留")
+        self.assertEqual(old, 0)
+        self.assertNotEqual(comps[0].doc, comps[1].doc)
+
+    def test_attr_is_scoped_to_its_own_document(self):
+        """ATTR 的 parentId 只在同一份文档内指回器件，不能串到另一份文档。"""
+        text = "".join([
+            self._doc("SCH_PAGE", 1, "s1"),
+            self._comp(2, "e9", "U?"),
+            self._doc("PCB", 3, "p1"),
+            self._comp(4, "e9", "R3"),
+            '{"type":"ATTR","ticket":5,"id":"a2"}||{"key":"Designator","value":"R3","parentId":"e9"}|\n',
+        ])
+        records, _, _ = compact(parse_records(text, "unit.epru"))
+        sch = next(r for r in records if r.type == "COMPONENT" and r.doc_type == "SCH_PAGE")
+        pcb = next(r for r in records if r.type == "COMPONENT" and r.doc_type == "PCB")
+        self.assertEqual(sch.doc, 0)
+        self.assertEqual(pcb.doc, 2)
+
+
 class NetNameTest(unittest.TestCase):
     def test_array_id_yields_plain_net_name(self):
         import tempfile
