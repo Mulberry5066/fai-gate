@@ -15,6 +15,31 @@ from ..netname import alias_key, is_comparable
 GROUP = "B"
 
 
+def _bridged(group: list[str], comps: dict[str, set[str]]) -> bool:
+    """这一组近名网是不是被器件连起来了（串联/耦合）：连通即视为设计意图。"""
+    if len(group) < 2:
+        return False
+    parent = {n: n for n in group}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    for i, a in enumerate(group):
+        for b in group[i + 1:]:
+            if comps.get(a, set()) & comps.get(b, set()):
+                union(a, b)
+    roots = {find(n) for n in group}
+    return len(roots) == 1
+
+
 def _net_split(ctx: RunContext) -> Result:
     p = ctx.project
     names = p.all_net_names
@@ -28,13 +53,35 @@ def _net_split(ctx: RunContext) -> Result:
     if not conflicts:
         checked = sum(1 for n in names if is_comparable(n))
         return Result.ok(f"{checked} 个含电压数字的网名之间没有发现同义拆分")
-    ev = [
-        {"疑似同一电源网": " | ".join(v), "数字": k[0], "残余核": k[1] or "（空）"}
-        for k, v in sorted(conflicts.items())
-    ]
+
+    # 被器件桥接的「拆网」是设计意图：串联电阻、AC 耦合电容会把一根线拆成两个网名，
+    # Type-C 的 SSTX 差分对就是典型。桥接的组不报，其余仍报，并写清是哪一种。
+    comps = p.pad_net_components
+    ev: list[dict] = []
+    skipped = 0
+    for k, group in sorted(conflicts.items()):
+        if _bridged(group, comps):
+            skipped += 1
+            continue
+        padless = [n for n in group if n not in comps]
+        note = (
+            f"`{padless[0]}` 在 PCB 上没有焊盘（可能是改名后的残影）"
+            if padless
+            else "两者在 PCB 上各自独立布线，没有器件把它们连起来"
+        )
+        ev.append(
+            {"疑似同一电源网": " | ".join(group), "数字": k[0], "残余核": k[1] or "（空）", "说明": note}
+        )
+    if not ev:
+        return Result.ok(
+            f"{len(conflicts)} 组含电压数字的近名网均被器件串联桥接，属设计意图（拆网），不计问题"
+        )
     ev, omitted = take(ev, ctx.max_evidence)
+    detail = f"{len(ev)} 组网名疑似指同一个电源网，但 EDA 会把它们当成彼此独立的网"
+    if skipped:
+        detail += f"（另有 {skipped} 组经器件串联，属设计意图，已排除）"
     res = Result.warn(
-        f"{len(conflicts)} 组网名疑似指同一个电源网，但 EDA 会把它们当成彼此独立的网",
+        detail,
         ev,
         "统一成同一个网名，或用网络标签/端口显式短接；否则 PCB 上两段铜皮不相连，"
         "上电不工作而 DRC 一条都不报",

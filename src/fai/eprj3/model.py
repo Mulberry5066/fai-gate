@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -111,6 +112,26 @@ class Project:
             if n and n not in seen:
                 seen[n] = None
         return list(seen)
+
+    @cached_property
+    def pad_net_components(self) -> dict[str, set[str]]:
+        """网名 -> 在这条网上有焊盘的器件 id 集合（来自 PCB 的 `PAD_NET` 记录）。
+
+        用来判断「两个网名是不是被某个器件（串联电阻、AC 耦合电容）桥接」：
+        桥接说明拆网是设计意图（如 Type-C 的 SSTX 差分对串联电容），不是命名事故。
+        """
+        out: dict[str, set[str]] = {}
+        for r in self.records:
+            if r.type != "PAD_NET":
+                continue
+            net = (r.payload or {}).get("padNet")
+            if not net:
+                continue
+            parts = _oid_parts(r.oid)
+            comp = parts[1] if len(parts) >= 2 else ""
+            if comp:
+                out.setdefault(str(net), set()).add(comp)
+        return out
 
     @property
     def has_pcb(self) -> bool:
@@ -282,6 +303,21 @@ def _build_components(proj: Project, raw_by_file: dict[str, list[Record]]) -> No
                 cx, cy = center[0], center[1]
             c.x, c.y = _num(cx), _num(cy)
             proj.components.append(c)
+
+
+def _oid_parts(oid) -> list[str]:
+    """`id` 可能是真数组、也可能是被序列化成字符串的数组；两种都拆成纯文本列表。"""
+    if isinstance(oid, (list, tuple)):
+        return [str(x) for x in oid]
+    text = str(oid)
+    if text[:1] == "[":
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError:
+            value = None
+        if isinstance(value, list):
+            return [str(x) for x in value]
+    return [part for part in text.split(",") if part]
 
 
 def _net_name(r: Record) -> str:
