@@ -74,6 +74,18 @@ class WebTests(unittest.TestCase):
         self.assertIn("clean", meta["demo"])
         self.assertIn("broken", meta["demo"])
 
+    def test_demo_falls_back_to_packaged_fixtures(self) -> None:
+        """pip 装出来的包里没有 cases/ 目录，示例按钮必须还能用。"""
+        from unittest import mock
+
+        with mock.patch.object(web, "_REPO", Path("Z:/definitely-not-here")):
+            for name in ("clean", "broken"):
+                case = web._demo_case(name)
+                self.assertIsNotNone(case, name)
+                self.assertTrue(case.is_dir(), name)
+                self.assertTrue((case / "req.json").is_file(), name)
+            self.assertIsNone(web._demo_case("nope"))
+
     def test_rules_match_engine(self) -> None:
         status, body, _ = self.get("/api/rules")
         self.assertEqual(status, 200)

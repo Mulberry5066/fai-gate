@@ -33,12 +33,22 @@ DEFAULT_PORT = 8765
 
 _UI = Path(__file__).with_name("webui.html")
 
-# 演示用的内置案例（从仓库源码跑时才有；pip 装出来的包里不一定有）
+# 演示用的内置案例：源码运行时用 cases/，pip 装出来的包用 fai/demo/ 里的扁平副本
 _REPO = Path(__file__).resolve().parents[2]
-_DEMO = {
-    "clean": _REPO / "cases" / "01_clean_555",
-    "broken": _REPO / "cases" / "03_broken_batch",
-}
+_PKG_DEMO = Path(__file__).with_name("demo")
+
+
+def _demo_case(which: str) -> Path | None:
+    if which == "clean":
+        candidates = [_REPO / "cases" / "01_clean_555", _PKG_DEMO / "clean"]
+    elif which == "broken":
+        candidates = [_REPO / "cases" / "03_broken_batch", _PKG_DEMO / "broken"]
+    else:
+        return None
+    for item in candidates:
+        if item.is_dir():
+            return item
+    return None
 
 _RUNS: dict[str, dict[str, Any]] = {}
 _LOCK = threading.Lock()
@@ -131,7 +141,11 @@ class _Handler(BaseHTTPRequestHandler):
                     "name": "FAI 过闸",
                     "version": __version__,
                     "rules": len(CHECKS),
-                    "demo": {k: str(v) for k, v in _DEMO.items() if v.exists()},
+                    "demo": {
+                        name: str(path)
+                        for name in ("clean", "broken")
+                        if (path := _demo_case(name)) is not None
+                    },
                 },
             )
             return
@@ -208,8 +222,8 @@ class _Handler(BaseHTTPRequestHandler):
                 which = json.loads(body.decode("utf-8") or "{}").get("case", "clean")
             except (ValueError, UnicodeDecodeError):
                 which = "clean"
-            target = _DEMO.get(which)
-            if target is None or not target.exists():
+            target = _demo_case(which)
+            if target is None:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "内置案例不在本机"})
                 return
             case_req = target / "req.json"
