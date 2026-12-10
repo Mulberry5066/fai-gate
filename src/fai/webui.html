@@ -404,7 +404,7 @@ function render(g){
   ].map(([label, href, hint]) =>
     `<a class="btn soft" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(hint)}">${label} ↗</a>`
   ).join("");
-  $("result").scrollIntoView({behavior:"smooth", block:"start"});
+  if(!location.search.includes("noscroll")) $("result").scrollIntoView({behavior:"auto", block:"start"});
 }
 
 function renderFindings(){
