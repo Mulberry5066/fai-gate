@@ -65,7 +65,7 @@ def _net_split(ctx: RunContext) -> Result:
             continue
         padless = [n for n in group if n not in comps]
         note = (
-            f"`{padless[0]}` 在 PCB 上没有焊盘（可能是改名后的残影）"
+            f"`{padless[0]}` 在 PCB 上没有焊盘；若 PCB 里也没有走线引用它，就是改名残留，删掉这个网络即可"
             if padless
             else "两者在 PCB 上各自独立布线，没有器件把它们连起来"
         )
