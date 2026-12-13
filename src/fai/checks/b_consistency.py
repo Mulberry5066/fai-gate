@@ -42,9 +42,15 @@ def _bridged(group: list[str], comps: dict[str, set[str]]) -> bool:
 
 def _net_split(ctx: RunContext) -> Result:
     p = ctx.project
-    names = p.all_net_names
-    if len(names) < 2:
-        return Result.unknown(f"只解析到 {len(names)} 个网名，不足以检查同义网名")
+    comps = p.pad_net_components
+    # 只比"真的在板子上"的网名：PCB 上有焊盘的，或原理图网络标签里出现过的。
+    # 剩下的空壳 NET 对象（0 焊盘、原理图也没引用）是改名/删除留下的残影，
+    # EDA 的「网络」面板里同样看不到它们，拿来比对只会制造误报。
+    live = set(comps) | set(p.sch_net_names)
+    names = [n for n in p.all_net_names if n in live]
+    ignored = len(p.all_net_names) - len(names)
+    if not names or (len(names) < 2 and not ignored):
+        return Result.unknown(f"只解析到 {len(names)} 个可用网名，不足以检查同义网名")
     buckets: dict[tuple[str, str], list[str]] = defaultdict(list)
     for n in names:
         if is_comparable(n):
@@ -52,11 +58,11 @@ def _net_split(ctx: RunContext) -> Result:
     conflicts = {k: sorted(v) for k, v in buckets.items() if len(v) > 1}
     if not conflicts:
         checked = sum(1 for n in names if is_comparable(n))
-        return Result.ok(f"{checked} 个含电压数字的网名之间没有发现同义拆分")
+        note = f"（另有 {ignored} 个 0 焊盘的残留网名，不参与比对）" if ignored else ""
+        return Result.ok(f"{checked} 个含电压数字的网名之间没有发现同义拆分{note}")
 
     # 被器件桥接的「拆网」是设计意图：串联电阻、AC 耦合电容会把一根线拆成两个网名，
     # Type-C 的 SSTX 差分对就是典型。桥接的组不报，其余仍报，并写清是哪一种。
-    comps = p.pad_net_components
     ev: list[dict] = []
     skipped = 0
     for k, group in sorted(conflicts.items()):
@@ -73,8 +79,9 @@ def _net_split(ctx: RunContext) -> Result:
             {"疑似同一电源网": " | ".join(group), "数字": k[0], "残余核": k[1] or "（空）", "说明": note}
         )
     if not ev:
+        note = f"；另有 {ignored} 个 0 焊盘的残留网名，不参与比对" if ignored else ""
         return Result.ok(
-            f"{len(conflicts)} 组含电压数字的近名网均被器件串联桥接，属设计意图（拆网），不计问题"
+            f"{len(conflicts)} 组含电压数字的近名网均被器件串联桥接，属设计意图（拆网），不计问题{note}"
         )
     ev, omitted = take(ev, ctx.max_evidence)
     detail = f"{len(ev)} 组网名疑似指同一个电源网，但 EDA 会把它们当成彼此独立的网"

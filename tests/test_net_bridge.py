@@ -19,9 +19,12 @@ from fai.checks.base import RunContext  # noqa: E402
 from fai.eprj3.model import Project  # noqa: E402
 
 
-def _ctx(names: list[str], comps: dict[str, set[str]]) -> RunContext:
+def _ctx(
+    names: list[str], comps: dict[str, set[str]], sch: list[str] | None = None
+) -> RunContext:
     proj = Project(root=Path("."))
     proj.pcb_net_names = list(names)
+    proj.sch_net_names = list(sch or [])
     proj.__dict__["pad_net_components"] = comps  # cached_property 的缓存槽
     return RunContext(project=proj)
 
@@ -39,11 +42,23 @@ class BridgedSplitTest(unittest.TestCase):
         self.assertEqual(res.status, "WARN")
         self.assertIn("VCC_3V3", str(res.evidence))
 
-    def test_padless_net_gets_precise_reason(self):
-        """只出现在原理图、PCB 上没有焊盘的近名网：要写明是残影，而不是笼统的重复。"""
-        res = B201.fn(_ctx(["USB30_2_SSTXN", "USB30_2_SSTX_N"], {"USB30_2_SSTX_N": {"j1", "u2"}}))
+    def test_schematic_only_net_still_warns(self):
+        """原理图里有标签、PCB 上没有焊盘：网络没落到板子上，要写明原因。"""
+        res = B201.fn(
+            _ctx(
+                ["USB30_2_SSTXN", "USB30_2_SSTX_N"],
+                {"USB30_2_SSTX_N": {"j1", "u2"}},
+                sch=["USB30_2_SSTXN"],
+            )
+        )
         self.assertEqual(res.status, "WARN")
         self.assertIn("没有焊盘", str(res.evidence))
+
+    def test_orphan_netname_is_ignored(self):
+        """0 焊盘、原理图也没引用 = 改名残留（EDA 网络面板同样看不到），不参与比对。"""
+        res = B201.fn(_ctx(["USB30_2_SSTXN", "USB30_2_SSTX_N"], {"USB30_2_SSTX_N": {"j1", "u2"}}))
+        self.assertEqual(res.status, "PASS")
+        self.assertIn("残留", res.detail)
 
 
 if __name__ == "__main__":
