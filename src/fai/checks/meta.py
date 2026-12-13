@@ -6,9 +6,14 @@ X001 永远先跑，把解析覆盖率和未被使用的记录类型摊开给评
 
 from __future__ import annotations
 
+import re
+
 from .base import SEVERITY_MAJOR, Check, Result, RunContext, take
 
 GROUP = "X"
+
+# EDA 给未命名网络自动起的编号，如 $41N1526
+_AUTO_NET = re.compile(r"^\$\d*N\d+$")
 
 
 def _parse_coverage(ctx: RunContext) -> Result:
@@ -29,6 +34,15 @@ def _parse_coverage(ctx: RunContext) -> Result:
         f"{len(p.components)} 个器件（原理图 {len(p.comps('sch'))} / PCB {len(p.comps('pcb'))}），"
         f"{len(p.all_net_names)} 个网名"
     )
+    if p.has_pcb and p.pcb_net_names:
+        empty = [n for n in p.pcb_net_names if n not in p.pad_net_components]
+        if empty:
+            auto = sum(1 for n in empty if _AUTO_NET.match(n))
+            detail += (
+                f"；工程卫生：{len(empty)} 个网名在 PCB 上没有焊盘"
+                f"（其中 {auto} 个是 EDA 自动命名，如 {empty[0]}），多为改名/删铜后的残留，"
+                "不影响连通性，可删"
+            )
     unmapped = p.coverage.get("unmapped_record_types") or []
     res = Result.ok(detail, ev)
     res.samples_omitted = omitted

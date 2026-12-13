@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from fai.checks import CHECKS, RunContext, run_all  # noqa: E402
+from fai.checks.meta import _parse_coverage  # noqa: E402
 from fai.eprj3.model import load_project  # noqa: E402
 from fai.req import load_requirement  # noqa: E402
 from fai.cli import main as cli_main  # noqa: E402
@@ -206,6 +207,30 @@ class TestEvidenceTruncation(unittest.TestCase):
             self.assertEqual(a101["status"], FAIL)
             self.assertEqual(a101["samples_omitted"], 2)
             self.assertIn("另有 2 条未列出", a101["detail"])
+
+
+class X001HygieneTest(unittest.TestCase):
+    """X001 要把「0 焊盘的残留网名」摊出来——它是评审能看懂的工程卫生信号。"""
+
+    def test_empty_net_names_are_disclosed(self) -> None:
+        from types import SimpleNamespace
+
+        p = SimpleNamespace(
+            files=["board.epcb2"],
+            records=[object()],
+            components=[object()],
+            has_pcb=True,
+            outline=None,
+            pcb_net_names=["GND", "$41N1526", "OLD_NAME"],
+            pad_net_components={"GND": ("U1",)},
+            all_net_names=["GND", "$41N1526", "OLD_NAME"],
+            coverage={"unmapped_record_types": []},
+            comps=lambda side: [object()] if side == "pcb" else [],
+        )
+        res = _parse_coverage(RunContext(project=p))
+        self.assertEqual(res.status, "PASS")
+        self.assertIn("2 个网名在 PCB 上没有焊盘", res.detail)
+        self.assertIn("1 个是 EDA 自动命名", res.detail)
 
 
 if __name__ == "__main__":
